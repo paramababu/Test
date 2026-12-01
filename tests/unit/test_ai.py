@@ -456,3 +456,124 @@ def test_auto_provider_selection(settings, monkeypatch):
     assert provider_factory.resolve_provider(settings) == "anthropic"
     settings.llm_provider = "gemini"  # explicit choice always wins
     assert provider_factory.resolve_provider(settings) == "gemini"
+
+
+# ---------------------------------------------------------------- user-supplied keys + key check
+
+
+class FakeModels:
+    def __init__(self, exc=None):
+        self.exc = exc
+
+    def retrieve(self, model, timeout=None):
+        if self.exc:
+            raise self.exc
+        return type("I", (), {"display_name": "Claude Test"})()
+
+
+def anthropic_with_models(settings, exc=None):
+    client = type("C", (), {})()
+    client.models = FakeModels(exc)
+    return AnthropicProvider(settings, client=client)
+
+
+def test_anthropic_verify(settings):
+    assert anthropic_with_models(settings).verify() == "Claude Test"
+
+
+@pytest.mark.parametrize(
+    "exc,err,match",
+    [
+        (status_error(anthropic.AuthenticationError, 401), ProviderNotConfiguredError, "rejected"),
+        (status_error(anthropic.PermissionDeniedError, 403), ProviderNotConfiguredError, "not allowed"),
+        (status_error(anthropic.NotFoundError, 404), ProviderNotConfiguredError, "not available"),
+        (anthropic.APIConnectionError(request=REQ), AIProviderError, "reach"),
+        (status_error(anthropic.InternalServerError, 500), AIProviderError, "HTTP 500"),
+    ],
+)
+def test_anthropic_verify_errors(settings, exc, err, match):
+    with pytest.raises(err, match=match):
+        anthropic_with_models(settings, exc).verify()
+
+
+def test_anthropic_uses_given_key(settings, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    p = AnthropicProvider(settings, api_key="user-key")
+    assert p.client.api_key == "user-key"
+
+
+class FakeGet:
+    def __init__(self, status=200, payload=None, exc=None):
+        self.status, self.payload, self.exc, self.headers = status, payload, exc, None
+
+    def get(self, url, headers=None, timeout=None):
+        self.url, self.headers = url, headers
+        if self.exc:
+            raise self.exc
+        resp = type("R", (), {"status_code": self.status})()
+        payload = self.payload
+        resp.json = (lambda: payload) if payload is not None else (lambda: (_ for _ in ()).throw(ValueError()))
+        return resp
+
+
+def test_gemini_verify_uses_user_key(settings, monkeypatch):
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    monkeypatch.setenv("GEMINI_API_KEY", "server-key")
+    http = FakeGet(payload={"displayName": "Gemini Test"})
+    assert GeminiProvider(settings, session=http, api_key="user-key").verify() == "Gemini Test"
+    assert http.headers["x-goog-api-key"] == "user-key" and "user-key" not in http.url
+    assert GeminiProvider(settings, session=FakeGet(payload=None)).verify() == settings.gemini_model
+
+
+@pytest.mark.parametrize(
+    "http,err,match",
+    [
+        (FakeGet(400), ProviderNotConfiguredError, "rejected"),
+        (FakeGet(404), ProviderNotConfiguredError, "not found"),
+        (FakeGet(503), AIProviderError, "HTTP 503"),
+    ],
+)
+def test_gemini_verify_errors(settings, http, err, match):
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    with pytest.raises(err, match=match):
+        GeminiProvider(settings, session=http, api_key="k").verify()
+
+
+def test_gemini_verify_network_error(settings):
+    import requests
+
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    with pytest.raises(AIProviderError, match="reach"):
+        GeminiProvider(settings, session=FakeGet(exc=requests.ConnectionError()), api_key="k").verify()
+
+
+def test_build_provider_choices(settings, monkeypatch):
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert isinstance(provider_factory.build_provider(settings, "gemini", " k "), GeminiProvider)
+    assert isinstance(provider_factory.build_provider(settings, "anthropic", "k"), AnthropicProvider)
+    with pytest.raises(ProviderNotConfiguredError, match="Enter a Google Gemini API key"):
+        provider_factory.build_provider(settings, "gemini", "   ")
+    with pytest.raises(ProviderNotConfiguredError, match="Unknown"):
+        provider_factory.build_provider(settings, "openai", "k")
+    with pytest.raises(ProviderNotConfiguredError):
+        provider_factory.build_provider(settings, "server", None)  # server has no key: no silent fallback
+    monkeypatch.setenv("GEMINI_API_KEY", "server-key")
+    assert isinstance(provider_factory.build_provider(settings, "gemini", ""), GeminiProvider)
+
+
+def test_check_provider(settings, monkeypatch):
+    from classinsight.ai import gemini_provider
+
+    monkeypatch.setattr(gemini_provider.GeminiProvider, "verify", lambda self: "Gemini Test")
+    assert provider_factory.check_provider(settings, "gemini", "k") == (True, "Key works · Google Gemini · Gemini Test")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert provider_factory.check_provider(settings, "anthropic", "") == (
+        False,
+        "Enter an Anthropic Claude API key to run the AI assessment.",
+    )

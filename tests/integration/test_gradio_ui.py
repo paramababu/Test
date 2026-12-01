@@ -49,8 +49,8 @@ def patched(monkeypatch, settings):
     monkeypatch.setattr(
         gradio_app,
         "AssessmentOrchestrator",
-        lambda s, use_llm=True: AssessmentOrchestrator(
-            s, transcriber=FakeTranscriber(), llm=FakeLLM(), use_llm=use_llm
+        lambda s, llm=None, use_llm=True: AssessmentOrchestrator(
+            s, transcriber=FakeTranscriber(), llm=llm or FakeLLM(), use_llm=use_llm
         ),
     )
     return settings
@@ -113,3 +113,60 @@ def test_zerogpu_placeholder_registered_when_spaces_available(monkeypatch):
     assert mod._zerogpu_startup_check() is None
     monkeypatch.delitem(sys.modules, "spaces")
     importlib.reload(gradio_app)
+
+
+def test_provider_controls(patched, monkeypatch):
+    from classinsight.ai import provider_factory
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    choices = gradio_app.provider_choices(patched)
+    assert [v for _, v in choices] == ["server", "anthropic", "gemini"] and "not configured" in choices[0][0]
+    update, status = gradio_app.on_provider_change("gemini")
+    assert update["visible"] is True and update["value"] == "" and status == ""
+    assert gradio_app.on_provider_change("server")[0]["visible"] is False
+    monkeypatch.setattr(provider_factory, "check_provider", lambda s, c, k: (True, "Key works · <x>"))
+    monkeypatch.setattr(gradio_app, "check_provider", provider_factory.check_provider)
+    html = gradio_app.test_key("gemini", "k")
+    assert "✓" in html and "&lt;x&gt;" in html
+
+
+def test_analyse_with_user_key_uses_selected_provider(media_dir, patched, tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_build(settings, choice, key):
+        seen["args"] = (choice, key)
+        return FakeLLM()
+
+    monkeypatch.setattr(gradio_app, "build_provider", fake_build)
+    monkeypatch.setattr(
+        gradio_app,
+        "AssessmentOrchestrator",
+        lambda s, llm=None, use_llm=True: AssessmentOrchestrator(
+            s, transcriber=FakeTranscriber(), llm=llm, use_llm=use_llm
+        ),
+    )
+    upload = tmp_path / "lesson.mp4"
+    shutil.copy(media_dir / "class.mp4", upload)
+    stages, report, _ = list(gradio_app.analyse(str(upload), True, "gemini", "user-key"))[-1]
+    assert seen["args"] == ("gemini", "user-key") and "Dimension breakdown" in report
+    assert "user-key" not in report and "user-key" not in stages
+
+
+def test_analyse_missing_key_fails_fast(media_dir, patched, tmp_path, monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    upload = tmp_path / "lesson.mp4"
+    shutil.copy(media_dir / "class.mp4", upload)
+    out = list(gradio_app.analyse(str(upload), True, "gemini", ""))
+    assert len(out) == 1 and "Enter a Google Gemini API key" in out[0][0] and not upload.exists()
+
+
+def test_analyse_worker_crash_is_reported(media_dir, patched, tmp_path, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("bug")
+
+    monkeypatch.setattr(gradio_app, "AssessmentOrchestrator", boom)
+    upload = tmp_path / "lesson.mp4"
+    shutil.copy(media_dir / "class.mp4", upload)
+    stages, report, _ = list(gradio_app.analyse(str(upload), False))[-1]
+    assert "unexpected error" in report and not upload.exists()

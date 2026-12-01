@@ -31,10 +31,32 @@ def _schema_hint() -> str:
 class GeminiProvider:
     name = "Google Gemini"
 
-    def __init__(self, settings: Settings, session: requests.Session | None = None):
+    def __init__(self, settings: Settings, session: requests.Session | None = None, api_key: str | None = None):
+        """`api_key` overrides GEMINI_API_KEY for this provider instance only (a user-supplied key)."""
         self.settings = settings
         self.model = settings.gemini_model
         self.session = session or requests.Session()
+        self._api_key = api_key or os.environ.get("GEMINI_API_KEY", "")
+
+    def _headers(self) -> dict:
+        return {"x-goog-api-key": self._api_key, "content-type": "application/json"}
+
+    def verify(self) -> str:
+        """Cheap, free check that the key works and the model exists (model metadata, no tokens used)."""
+        try:
+            resp = self.session.get(f"{API_BASE}/models/{self.model}", headers=self._headers(), timeout=20)
+        except requests.RequestException as e:
+            raise AIProviderError("Could not reach the Gemini API.") from e
+        if resp.status_code in (400, 401, 403):
+            raise ProviderNotConfiguredError("The Gemini API key was rejected.")
+        if resp.status_code == 404:
+            raise ProviderNotConfiguredError(f"Gemini model '{self.model}' was not found for this key.")
+        if resp.status_code != 200:
+            raise AIProviderError(f"The Gemini API returned HTTP {resp.status_code}.")
+        try:
+            return resp.json().get("displayName") or self.model
+        except ValueError:
+            return self.model
 
     def _parts(self, content: list[ContentPart]) -> list[dict]:
         parts = []
@@ -61,7 +83,7 @@ class GeminiProvider:
                 "maxOutputTokens": self.settings.gemini_max_output_tokens,
             },
         }
-        headers = {"x-goog-api-key": os.environ.get("GEMINI_API_KEY", ""), "content-type": "application/json"}
+        headers = self._headers()
         url = f"{API_BASE}/models/{self.model}:generateContent"
         try:
             resp = self.session.post(url, json=body, headers=headers, timeout=self.settings.llm_timeout_s)

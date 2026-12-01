@@ -207,7 +207,10 @@ ffmpeg, and `requirements.txt` installs the Python dependencies.
    git remote add space https://huggingface.co/spaces/<hf-username>/<space-name>
    git push space main   # password: a Hugging Face access token with write permission
    ```
-4. Wait for the build (Logs tab). The app is at `https://<hf-username>-<space-name>.hf.space`.
+4. Optional: instead of a server key, evaluators can pick **Anthropic Claude** or **Google Gemini** in the app,
+   paste their own API key and press **Test key**. The test is a free metadata call; no tokens are used. The
+   key is used only for that request and is never stored, logged or written into the report.
+5. Wait for the build (Logs tab). The app is at `https://<hf-username>-<space-name>.hf.space`.
 
 Run locally with `python gradio_app.py` (http://localhost:7860) or `streamlit run app.py` (http://localhost:8501).
 

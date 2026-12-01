@@ -30,6 +30,9 @@ class LLMProvider(Protocol):
     def generate_json(self, system: str, content: list[ContentPart]) -> str:
         """Return the model's raw JSON text. Raise AIProviderError on transport/service problems."""
 
+    def verify(self) -> str:
+        """Check credentials/model without spending tokens; return the model's display name."""
+
 
 class AnthropicProvider:
     """Claude via the official SDK: adaptive thinking, structured JSON output, and the
@@ -37,14 +40,34 @@ class AnthropicProvider:
 
     name = "Anthropic"
 
-    def __init__(self, settings: Settings, client=None):
+    def __init__(self, settings: Settings, client=None, api_key: str | None = None):
+        """`api_key` overrides ANTHROPIC_API_KEY for this provider instance only (a user-supplied key)."""
         self.settings = settings
         self.model = settings.anthropic_model
         if client is None:
             import anthropic
 
-            client = anthropic.Anthropic(timeout=settings.llm_timeout_s, max_retries=2)
+            kwargs = {"api_key": api_key} if api_key else {}
+            client = anthropic.Anthropic(timeout=settings.llm_timeout_s, max_retries=2, **kwargs)
         self.client = client
+
+    def verify(self) -> str:
+        """Cheap, free check that the key works and the model is available (Models API, no tokens used)."""
+        import anthropic
+
+        try:
+            info = self.client.models.retrieve(self.model, timeout=20)
+        except anthropic.AuthenticationError as e:
+            raise ProviderNotConfiguredError("The Anthropic API key was rejected.") from e
+        except anthropic.PermissionDeniedError as e:
+            raise ProviderNotConfiguredError("This Anthropic key is not allowed to use the model.") from e
+        except anthropic.NotFoundError as e:
+            raise ProviderNotConfiguredError(f"Model '{self.model}' is not available for this key.") from e
+        except anthropic.APIConnectionError as e:
+            raise AIProviderError("Could not reach the Anthropic API.") from e
+        except anthropic.APIStatusError as e:
+            raise AIProviderError(f"The Anthropic API returned HTTP {e.status_code}.") from e
+        return getattr(info, "display_name", None) or self.model
 
     def _content(self, content: list[ContentPart]) -> list[dict]:
         out = []

@@ -22,6 +22,7 @@ if spaces is not None:
 
 import contextlib
 import json
+from html import escape
 import os
 import queue
 import tempfile
@@ -30,9 +31,10 @@ import time
 
 import gradio as gr
 
-from classinsight.ai.provider_factory import provider_status
+from classinsight.ai.provider_factory import build_provider, check_provider, provider_status
 from classinsight.config.settings import get_settings
 from classinsight.core.constants import Stage
+from classinsight.core.exceptions import ProviderNotConfiguredError
 from classinsight.services.assessment_orchestrator import AssessmentOrchestrator, run_safely
 from classinsight.ui.components.html_parts import theme_css
 from classinsight.ui.report_html import error_html, report_html, stages_html
@@ -65,8 +67,9 @@ def _intro(settings) -> str:
     note = ""
     if not ready:
         note = (
-            f"<div class='ci-note'><b>AI assessment is not configured</b> — {status} The technical analysis "
-            "(audio, transcript, screen) will still run, but no quality rating will be given.</div>"
+            f"<div class='ci-note'><b>No server AI key is configured</b> — {status} Choose a provider and enter "
+            "your own API key below to get a quality rating, or untick “Run AI assessment” for the technical "
+            "analysis only.</div>"
         )
     return (
         "<div class='ci-hero'><div class='ci-kicker'>Humaniti AI · Class quality intelligence</div>"
@@ -74,15 +77,39 @@ def _intro(settings) -> str:
         "reads the screen, and rates it <b>Poor</b>, <b>Average</b>, <b>Good</b> or <b>Excellent</b>. Every finding "
         "is linked to a moment in the recording.</p>"
         f"<p class='ci-small'>Supported: {exts} (MP4 recommended) · max {settings.max_upload_mb} MB · "
-        f"max {settings.max_duration_s // 60} min · AI provider: {status}</p></div>{note}"
+        f"max {settings.max_duration_s // 60} min · server AI provider: {status}</p></div>{note}"
     )
 
 
 PRIVACY = (
     "**What happens to the recording?** It is processed in a private temporary folder and deleted when the "
     "analysis ends (also on failure). Speech is transcribed on this server. If AI assessment is on, only the "
-    "transcript, numeric metrics and a few key frames with faces blurred are sent to the configured AI provider."
+    "transcript, numeric metrics and a few key frames with faces blurred are sent to the selected AI provider. "
+    "An API key you enter is used only for your request: it is not stored, logged or included in the report."
 )
+
+KEY_HINT = {
+    "server": "Uses the key configured on this server (if any).",
+    "anthropic": "Get a key at console.anthropic.com → API Keys.",
+    "gemini": "Get a key at aistudio.google.com → Get API key.",
+}
+
+
+def provider_choices(settings) -> list[tuple[str, str]]:
+    ready, status = provider_status(settings)
+    server = f"Server default ({status})" if ready else "Server default (not configured)"
+    return [(server, "server"), ("Anthropic Claude", "anthropic"), ("Google Gemini", "gemini")]
+
+
+def on_provider_change(choice: str):
+    return gr.update(visible=choice != "server", value="", info=KEY_HINT.get(choice, "")), ""
+
+
+def test_key(choice: str, api_key: str) -> str:
+    """Validate the selected provider/key with a free metadata call (no tokens are spent)."""
+    ok, message = check_provider(get_settings(), choice, api_key)
+    color, icon = ("#067647", "✓") if ok else ("#b42318", "✗")
+    return f"<div class='ci-small' style='color:{color};font-weight:600'>{icon} {escape(message)}</div>"
 
 
 REPORT_DIR = os.path.join(tempfile.gettempdir(), "classinsight_reports")
@@ -99,13 +126,22 @@ def _purge_old_reports(max_age_s: float = 3600) -> None:
                 os.remove(full)
 
 
-def analyse(path: str | None, use_ai: bool):
+def analyse(path: str | None, use_ai: bool, choice: str = "server", api_key: str | None = None):
     """Generator: streams real stage progress, then the report."""
     settings = get_settings()
     hidden = gr.update(value=None, visible=False)
     if not path:
         yield error_html("Please choose a recording first."), "", hidden
         return
+    llm = None
+    if use_ai and (choice != "server" or provider_status(settings)[0]):
+        try:
+            llm = build_provider(settings, choice, api_key)
+        except ProviderNotConfiguredError as e:
+            with contextlib.suppress(OSError):
+                os.remove(path)
+            yield error_html(f"{e.user_message} (or untick “Run AI assessment”)."), "", hidden
+            return
 
     states: dict[Stage, tuple[str, str]] = {}
     events: queue.Queue = queue.Queue()
@@ -115,13 +151,15 @@ def analyse(path: str | None, use_ai: bool):
         events.put((stage, state, detail))
 
     def work():
-        orch = AssessmentOrchestrator(settings, use_llm=use_ai)
         try:
+            orch = AssessmentOrchestrator(settings, llm=llm, use_llm=use_ai)
             with open(path, "rb") as fh:
                 size = os.path.getsize(path)
                 result["report"], result["error"] = run_safely(
                     lambda: orch.run_upload(fh, os.path.basename(path), size, None, on_stage=on_stage)
                 )
+        except Exception:  # last-resort guard so the page always gets an answer
+            result["report"], result["error"] = None, "An unexpected error occurred while analysing the recording."
         finally:
             # Gradio keeps its own copy of the upload; remove it as soon as we are done.
             with contextlib.suppress(OSError):
@@ -169,17 +207,31 @@ def build() -> gr.Blocks:
                 video = gr.File(label="Class recording", file_types=list(settings.allowed_extensions), type="filepath")
             with gr.Column(scale=2):
                 use_ai = gr.Checkbox(
-                    value=ready,
-                    interactive=ready,
-                    label="Run AI assessment",
-                    info="Turn off to run only the local technical analysis.",
+                    value=True, label="Run AI assessment", info="Untick to run only the local technical analysis."
                 )
+                provider = gr.Dropdown(
+                    choices=provider_choices(settings),
+                    value="server" if ready else "gemini",
+                    label="AI provider",
+                )
+                api_key = gr.Textbox(
+                    label="API key",
+                    type="password",
+                    placeholder="Paste your API key",
+                    info=KEY_HINT["server" if ready else "gemini"],
+                    visible=not ready,
+                )
+                with gr.Row():
+                    check = gr.Button("Test key", variant="secondary", size="sm")
+                    key_status = gr.HTML()
                 run = gr.Button("Analyze class", variant="primary")
                 gr.Markdown(PRIVACY)
         stages = gr.HTML()
         report = gr.HTML()
         download = gr.File(label="Download report (JSON, no transcript)", visible=False, interactive=False)
-        run.click(analyse, inputs=[video, use_ai], outputs=[stages, report, download])
+        provider.change(on_provider_change, inputs=provider, outputs=[api_key, key_status])
+        check.click(test_key, inputs=[provider, api_key], outputs=key_status)
+        run.click(analyse, inputs=[video, use_ai, provider, api_key], outputs=[stages, report, download])
     return demo
 
 
