@@ -250,6 +250,10 @@ def test_frames_not_sent_when_disabled(pack, settings):
 
 def test_provider_factory(settings, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert provider_factory.provider_status(settings)[0] is False
+    assert "No AI key" in provider_factory.provider_status(settings)[1]
+    settings.llm_provider = "anthropic"
     assert provider_factory.provider_status(settings) == (False, "ANTHROPIC_API_KEY is not set.")
     with pytest.raises(ProviderNotConfiguredError):
         provider_factory.get_provider(settings)
@@ -438,3 +442,17 @@ def test_factory_gemini(settings, monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "k")
     assert provider_factory.provider_status(settings) == (True, f"gemini · {settings.gemini_model}")
     assert isinstance(provider_factory.get_provider(settings), GeminiProvider)
+
+
+def test_auto_provider_selection(settings, monkeypatch):
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setenv("GEMINI_API_KEY", "g")
+    assert settings.llm_provider == "auto"
+    assert provider_factory.resolve_provider(settings) == "gemini"
+    assert isinstance(provider_factory.get_provider(settings), GeminiProvider)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "a")
+    assert provider_factory.resolve_provider(settings) == "anthropic"
+    settings.llm_provider = "gemini"  # explicit choice always wins
+    assert provider_factory.resolve_provider(settings) == "gemini"

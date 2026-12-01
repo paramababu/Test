@@ -12,20 +12,33 @@ from classinsight.core.exceptions import ProviderNotConfiguredError
 PROVIDERS = {"anthropic": "ANTHROPIC_API_KEY", "gemini": "GEMINI_API_KEY"}
 
 
-def _model(settings: Settings) -> str:
-    return settings.gemini_model if settings.llm_provider == "gemini" else settings.anthropic_model
+def resolve_provider(settings: Settings) -> str:
+    """'auto' picks the provider whose API key is configured (Anthropic first, then Gemini).
+    An explicit provider setting is always respected - there is no fallback between providers."""
+    if settings.llm_provider != "auto":
+        return settings.llm_provider
+    for name, env in PROVIDERS.items():
+        if os.environ.get(env):
+            return name
+    return "auto"
+
+
+def _model(name: str, settings: Settings) -> str:
+    return settings.gemini_model if name == "gemini" else settings.anthropic_model
 
 
 def provider_status(settings: Settings) -> tuple[bool, str]:
     """(ready, human-readable status) - used by the UI without exposing secrets."""
-    name = settings.llm_provider
+    name = resolve_provider(settings)
+    if name == "auto":
+        return False, "No AI key is set (ANTHROPIC_API_KEY or GEMINI_API_KEY)."
     if name == "none":
         return False, "AI assessment is disabled (CLASSINSIGHT_LLM_PROVIDER=none)."
     if name not in PROVIDERS:
         return False, f"Unknown AI provider '{name}'."
     if not os.environ.get(PROVIDERS[name]):
         return False, f"{PROVIDERS[name]} is not set."
-    return True, f"{name} · {_model(settings)}"
+    return True, f"{name} · {_model(name, settings)}"
 
 
 def get_provider(settings: Settings) -> LLMProvider:
@@ -34,6 +47,6 @@ def get_provider(settings: Settings) -> LLMProvider:
         raise ProviderNotConfiguredError(
             f"AI assessment is not available: {status} Technical analysis can still run; see README → Configuration."
         )
-    if settings.llm_provider == "gemini":
+    if resolve_provider(settings) == "gemini":
         return GeminiProvider(settings)
     return AnthropicProvider(settings)

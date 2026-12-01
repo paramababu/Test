@@ -70,6 +70,7 @@ def test_full_pipeline(media_dir, settings):
 
 def test_ai_not_configured_still_returns_technical_report(media_dir, settings, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     stages = []
     report = upload(
         AssessmentOrchestrator(settings, transcriber=FakeTranscriber()), media_dir / "class.mp4", stages=stages

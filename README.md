@@ -132,7 +132,7 @@ The first transcription downloads the Whisper model (~140 MB for `base`) from Hu
 | Variable | Default | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | **Required for a quality rating.** Without it, the technical analysis still runs and the UI says no rating was produced. |
-| `CLASSINSIGHT_LLM_PROVIDER` | `anthropic` | `anthropic`, `gemini`, or `none` (disables AI; nothing is sent anywhere). |
+| `CLASSINSIGHT_LLM_PROVIDER` | `auto` | `auto` (uses whichever of the two API keys is set, Anthropic first), `anthropic`, `gemini`, or `none` (disables AI; nothing is sent anywhere). |
 | `GEMINI_API_KEY` / `CLASSINSIGHT_GEMINI_MODEL` | — / `gemini-2.5-flash` | Used when the provider is `gemini`. |
 | `CLASSINSIGHT_ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model. |
 | `CLASSINSIGHT_LLM_EFFORT` | `high` | Reasoning effort. |

@@ -17,6 +17,7 @@ APP = str(Path(__file__).resolve().parents[2] / "app.py")
 
 def test_upload_page_renders(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
     html = " ".join(m.value for m in at.markdown)
