@@ -89,3 +89,27 @@ def test_old_reports_purged(tmp_path, monkeypatch):
 def test_build_ui(patched):
     demo = gradio_app.build()
     assert demo.title == "ClassInsight AI"
+
+
+def test_zerogpu_placeholder_registered_when_spaces_available(monkeypatch):
+    import importlib
+    import sys
+    import types
+
+    registered = []
+    fake = types.ModuleType("spaces")
+
+    def gpu(**kwargs):
+        def deco(fn):
+            registered.append((fn.__name__, kwargs))
+            return fn
+
+        return deco
+
+    fake.GPU = gpu
+    monkeypatch.setitem(sys.modules, "spaces", fake)
+    mod = importlib.reload(gradio_app)
+    assert registered == [("_zerogpu_startup_check", {"duration": 5})]
+    assert mod._zerogpu_startup_check() is None
+    monkeypatch.delitem(sys.modules, "spaces")
+    importlib.reload(gradio_app)

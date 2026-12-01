@@ -22,6 +22,21 @@ from classinsight.services.assessment_orchestrator import AssessmentOrchestrator
 from classinsight.ui.components.html_parts import theme_css
 from classinsight.ui.report_html import error_html, report_html, stages_html
 
+# Hugging Face's free Gradio Spaces run on ZeroGPU hardware, which refuses to start an app that
+# declares no @spaces.GPU function. ClassInsight runs entirely on CPU, so it registers this no-op
+# function only to satisfy that start-up check; it is never called. Outside Spaces it is skipped.
+try:
+    import spaces
+except ImportError:  # not running on Hugging Face Spaces
+    spaces = None
+
+if spaces is not None:
+
+    @spaces.GPU(duration=5)
+    def _zerogpu_startup_check() -> None:
+        return None
+
+
 GRADIO_CSS = """
 .gradio-container { background: var(--ci-bg) !important; max-width: 1180px !important; margin: auto; }
 .ci-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
