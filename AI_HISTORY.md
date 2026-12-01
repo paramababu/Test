@@ -1,7 +1,11 @@
 # AI interaction history
 
-Built with **Claude Code** (Anthropic) in a cloud session. Attach a full export of the session
-transcript alongside this summary, with personal details and credentials redacted.
+Built with **Claude Code** (Anthropic) in a cloud session.
+
+- **Full redacted export:** [`AI_INTERACTION_HISTORY.md`](AI_INTERACTION_HISTORY.md). It contains every prompt,
+  every reply and a one-line summary of each action, generated from the session transcript by
+  `scripts/export_ai_history.py`.
+- **This file:** a short summary of the key decisions.
 
 ## Session 1: first prototype (`classq`)
 
@@ -66,6 +70,19 @@ privacy, tests, coverage and Docker.
   - A live Claude call (no API key in the development sandbox).
   - The Docker build (Docker Hub rate-limited the base-image pull, and the mirror was blocked by
     the sandbox network).
+
+## Session 3: hosting on Hugging Face
+
+- **Gradio front end.** Docker Spaces aren't free, so a Gradio front end (`gradio_app.py`) was added over the same
+  pipeline. Free Gradio Spaces run on ZeroGPU, which led to three fixes:
+  - Python 3.10 compatibility.
+  - A pydantic pin compatible with the Gradio package Hugging Face installs. Found by reproducing Hugging Face's
+    install command locally.
+  - A no-op `@spaces.GPU` function, so the CPU-only app passes ZeroGPU's start-up check.
+- **Automatic deploys.** A GitHub Action mirrors `main` to the Space.
+- **Gemini provider** added, plus `auto` provider selection by whichever key is set.
+- **Bring your own key.** Users can choose a provider, paste their own key, and check it with a free "Test key"
+  call. A fake key was confirmed to be rejected by the real Anthropic API.
 
 ## Still to do
 - Confirm with the organiser that Anthropic may process the recordings.
