@@ -2,9 +2,9 @@
 
 Built with **Claude Code** (Anthropic) in a cloud session.
 
-- **Full redacted export:** [`AI_INTERACTION_HISTORY.md`](AI_INTERACTION_HISTORY.md). It contains every prompt,
-  every reply and a one-line summary of each action, generated from the session transcript by
-  `scripts/export_ai_history.py`.
+- **Curated, redacted history:** [`AI_INTERACTION_HISTORY.md`](AI_INTERACTION_HISTORY.md). It contains every
+  development prompt (verbatim), condensed AI responses, the key decisions, the problems fixed and the
+  verification status. The same content is submitted as a PDF.
 - **This file:** a short summary of the key decisions.
 
 ## Session 1: first prototype (`classq`)
