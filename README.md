@@ -129,7 +129,8 @@ The first transcription downloads the Whisper model (~140 MB for `base`) from Hu
 | Variable | Default | Purpose |
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | **Required for a quality rating.** Without it, the technical analysis still runs and the UI says no rating was produced. |
-| `CLASSINSIGHT_LLM_PROVIDER` | `anthropic` | `anthropic` or `none` (disables AI; nothing is sent anywhere). |
+| `CLASSINSIGHT_LLM_PROVIDER` | `anthropic` | `anthropic`, `gemini`, or `none` (disables AI; nothing is sent anywhere). |
+| `GEMINI_API_KEY` / `CLASSINSIGHT_GEMINI_MODEL` | — / `gemini-2.5-flash` | Used when the provider is `gemini`. |
 | `CLASSINSIGHT_ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model. |
 | `CLASSINSIGHT_LLM_EFFORT` | `high` | Reasoning effort. |
 | `CLASSINSIGHT_SEND_FRAMES_TO_LLM` | `true` | Send face-blurred key frames. |
@@ -145,9 +146,20 @@ The first transcription downloads the Whisper model (~140 MB for `base`) from Hu
 
 ### AI provider
 
-The only provider implemented is **Anthropic Claude**. It is called through the official SDK with
-adaptive thinking, a JSON schema derived from the Pydantic model, and Anthropic's server-side
-refusal fallback. To add another provider, implement `LLMProvider.generate_json` in
+Two providers are implemented:
+
+- **Anthropic Claude** (default), through the official SDK with adaptive thinking, a JSON schema
+  derived from the Pydantic model, and the server-side refusal fallback.
+- **Google Gemini** (`CLASSINSIGHT_LLM_PROVIDER=gemini`), through the REST `generateContent` API in
+  JSON mode. The key goes in a header, never the URL.
+
+Both go through the same validation, evidence grounding, corrective retry and Python scoring.
+**On Google's free (unpaid) Gemini tier, Google's terms allow submitted content to be used to
+improve its products and to be read by human reviewers.** Do not send recordings of identifiable
+children through a free key without the data owner's permission. Use a paid key, or
+`CLASSINSIGHT_LLM_PROVIDER=none` for local-only analysis.
+
+To add another provider, implement `LLMProvider.generate_json` in
 `ai/llm_provider.py` and register it in `ai/provider_factory.py`. If the configured provider isn't
 available, the app does **not** silently switch to another.
 

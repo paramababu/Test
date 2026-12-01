@@ -344,3 +344,97 @@ def status_error(cls, code):
 def test_anthropic_provider_errors(settings, exc, err, match):
     with pytest.raises(err, match=match):
         provider_with(settings, FakeStream(exc=exc)).generate_json("s", [])
+
+
+# ---------------------------------------------------------------- Gemini provider
+
+
+class FakeHTTP:
+    def __init__(self, status=200, payload=None, exc=None, raw=None):
+        self.status, self.payload, self.exc, self.raw = status, payload, exc, raw
+        self.request = None
+
+    def post(self, url, json=None, headers=None, timeout=None):
+        self.request = {"url": url, "json": json, "headers": headers}
+        if self.exc:
+            raise self.exc
+        resp = type("R", (), {})()
+        resp.status_code, resp.text = self.status, "err"
+        payload, raw = self.payload, self.raw
+
+        def _json():
+            if raw is not None:
+                raise ValueError("bad")
+            return payload
+
+        resp.json = _json
+        return resp
+
+
+def gemini_ok(text='{"ok": 1}', finish="STOP"):
+    return {
+        "candidates": [
+            {"content": {"parts": [{"text": "thinking...", "thought": True}, {"text": text}]}, "finishReason": finish}
+        ],
+        "modelVersion": "gemini-x",
+    }
+
+
+def test_gemini_success(settings, monkeypatch):
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    monkeypatch.setenv("GEMINI_API_KEY", "k-123")
+    http = FakeHTTP(payload=gemini_ok())
+    p = GeminiProvider(settings, session=http)
+    out = p.generate_json("sys", [ContentPart("image", image_b64="AAA"), ContentPart("text", text="hi")])
+    assert out == '{"ok": 1}' and p.model == "gemini-x"
+    req = http.request
+    assert req["url"].endswith(f"/models/{settings.gemini_model}:generateContent")
+    assert "k-123" not in req["url"] and req["headers"]["x-goog-api-key"] == "k-123"
+    assert req["json"]["contents"][0]["parts"][0]["inlineData"]["data"] == "AAA"
+    assert req["json"]["generationConfig"]["responseMimeType"] == "application/json"
+    assert "json schema" in req["json"]["systemInstruction"]["parts"][0]["text"].lower()
+
+
+@pytest.mark.parametrize(
+    "http,err,match",
+    [
+        (FakeHTTP(401), ProviderNotConfiguredError, "rejected"),
+        (FakeHTTP(404), ProviderNotConfiguredError, "not found"),
+        (FakeHTTP(429), AIProviderError, "quota"),
+        (FakeHTTP(500), AIProviderError, "HTTP 500"),
+        (FakeHTTP(raw="x"), AIResponseError, "unreadable"),
+        (FakeHTTP(payload={"promptFeedback": {"blockReason": "SAFETY"}}), AIProviderError, "declined"),
+        (FakeHTTP(payload={"candidates": []}), AIResponseError, "no answer"),
+        (FakeHTTP(payload=gemini_ok(finish="SAFETY")), AIProviderError, "declined"),
+        (FakeHTTP(payload=gemini_ok(finish="MAX_TOKENS")), AIResponseError, "cut off"),
+        (FakeHTTP(payload=gemini_ok(text=" ")), AIResponseError, "empty"),
+    ],
+)
+def test_gemini_errors(settings, http, err, match):
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    with pytest.raises(err, match=match):
+        GeminiProvider(settings, session=http).generate_json("s", [])
+
+
+def test_gemini_network_errors(settings):
+    import requests
+
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    with pytest.raises(AIProviderError, match="timed out"):
+        GeminiProvider(settings, session=FakeHTTP(exc=requests.Timeout())).generate_json("s", [])
+    with pytest.raises(AIProviderError, match="reach"):
+        GeminiProvider(settings, session=FakeHTTP(exc=requests.ConnectionError())).generate_json("s", [])
+
+
+def test_factory_gemini(settings, monkeypatch):
+    from classinsight.ai.gemini_provider import GeminiProvider
+
+    settings.llm_provider = "gemini"
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    assert provider_factory.provider_status(settings) == (False, "GEMINI_API_KEY is not set.")
+    monkeypatch.setenv("GEMINI_API_KEY", "k")
+    assert provider_factory.provider_status(settings) == (True, f"gemini · {settings.gemini_model}")
+    assert isinstance(provider_factory.get_provider(settings), GeminiProvider)

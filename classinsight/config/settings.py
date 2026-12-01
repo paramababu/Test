@@ -51,8 +51,10 @@ class Settings(BaseSettings):
     whisper_language: str | None = None  # None = auto-detect
 
     # --- AI assessment ----------------------------------------------------------------
-    llm_provider: str = "anthropic"  # anthropic | none
+    llm_provider: str = "anthropic"  # anthropic | gemini | none
     anthropic_model: str = "claude-opus-5-5"
+    gemini_model: str = "gemini-2.5-flash"
+    gemini_max_output_tokens: int = 32768
     llm_effort: str = "high"
     llm_timeout_s: float = 600.0
     llm_max_tokens: int = 32000
