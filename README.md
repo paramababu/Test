@@ -5,7 +5,7 @@ colorFrom: blue
 colorTo: green
 sdk: gradio
 sdk_version: 6.32.0
-python_version: "3.11"
+python_version: "3.10"
 app_file: gradio_app.py
 pinned: false
 ---
@@ -109,13 +109,14 @@ non-negative and finite, thresholds must strictly decrease, and Poor must start 
 
 ## Technology stack
 
-Python 3.11+, Streamlit (custom CSS), Pydantic v2 and pydantic-settings, FFmpeg/ffprobe,
+Python 3.10+, Gradio and Streamlit (custom CSS), Pydantic v2 and pydantic-settings, FFmpeg/ffprobe,
 OpenCV, NumPy, faster-whisper (CTranslate2, CPU int8), the Anthropic Python SDK, pytest,
 pytest-cov, Ruff and Docker.
 
 ## Installation & running locally
 
-Requires Python 3.11+ and `ffmpeg`/`ffprobe` on the PATH.
+Requires `ffmpeg`/`ffprobe` on the PATH. The Gradio UI and core need Python 3.10+, and the Streamlit UI needs 3.11+.
+`requirements.txt` = core + Gradio, `requirements-streamlit.txt` adds Streamlit, `requirements-dev.txt` adds test tools.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
@@ -195,8 +196,9 @@ and `gradio_app.py` (Gradio, for the free Hugging Face **Gradio** Space). The fr
 this README configures the Space (`sdk: gradio`, `app_file: gradio_app.py`). `packages.txt` installs
 ffmpeg, and `requirements.txt` installs the Python dependencies.
 
-1. huggingface.co → **New Space** → SDK **Gradio**, template **Blank**, hardware **CPU basic** (free),
-   visibility **Public** so evaluators can open it without an account.
+1. huggingface.co → **New Space** → SDK **Gradio**, template **Blank**, visibility **Public** so evaluators
+   can open it without an account. On a free account, Gradio Spaces run on **ZeroGPU** hardware. That is fine:
+   the app only uses the CPU side, so it uses no GPU quota.
 2. **Settings → Variables and secrets** → add the secret `ANTHROPIC_API_KEY`. For Gemini instead, add the
    secret `GEMINI_API_KEY` and the variable `CLASSINSIGHT_LLM_PROVIDER` = `gemini`.
 3. Push this repository to the Space:

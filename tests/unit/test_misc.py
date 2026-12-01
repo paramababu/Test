@@ -4,7 +4,7 @@ import pytest
 
 from classinsight.config.settings import Settings
 from classinsight.core.exceptions import ClassInsightError, ValidationError
-from classinsight.ui.components import widgets
+from classinsight.ui.components import html_parts as widgets
 from classinsight.utils.cleanup import temp_workspace
 
 

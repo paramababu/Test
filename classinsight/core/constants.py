@@ -2,7 +2,22 @@
 
 from __future__ import annotations
 
-from enum import StrEnum
+import sys
+from enum import Enum
+
+if sys.version_info >= (3, 11):
+    from enum import StrEnum
+else:  # pragma: no cover - Python 3.10 (e.g. Hugging Face ZeroGPU Spaces)
+
+    class StrEnum(str, Enum):
+        """Minimal backport: members behave as their string values."""
+
+        def __str__(self) -> str:
+            return str(self.value)
+
+        def __format__(self, spec: str) -> str:
+            return format(self.value, spec)
+
 
 PROMPT_VERSION = "2026-12-01.1"
 AUDIO_SAMPLE_RATE = 16_000

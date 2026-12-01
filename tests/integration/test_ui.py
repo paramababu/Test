@@ -5,10 +5,12 @@ from __future__ import annotations
 import io
 from pathlib import Path
 
-from streamlit.testing.v1 import AppTest
+import pytest
 
 from classinsight.services.assessment_orchestrator import AssessmentOrchestrator
 from tests.conftest import FakeLLM, FakeTranscriber
+
+AppTest = pytest.importorskip("streamlit.testing.v1").AppTest  # Streamlit needs Python 3.11+
 
 APP = str(Path(__file__).resolve().parents[2] / "app.py")
 

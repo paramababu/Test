@@ -8,8 +8,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg curl \
 
 RUN useradd --create-home --uid 1000 app
 WORKDIR /app
-COPY requirements.txt .
-RUN pip install -r requirements.txt
+COPY requirements.txt requirements-streamlit.txt ./
+RUN pip install -r requirements-streamlit.txt
 
 COPY --chown=app:app . .
 USER app
