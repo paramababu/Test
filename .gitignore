@@ -1,0 +1,15 @@
+# Never commit recordings, transcripts or secrets
+data/
+dataset/
+*.mp4
+*.mkv
+*.webm
+*.mov
+*.avi
+*.mp3
+*.m4a
+*.wav
+.env
+.streamlit/secrets.toml
+__pycache__/
+.venv/
