@@ -65,11 +65,12 @@ def _intro(settings) -> str:
     ready, status = provider_status(settings)
     exts = ", ".join(e.lstrip(".").upper() for e in settings.allowed_extensions)
     note = ""
+    server = f" · server AI provider: {status}" if ready else ""
     if not ready:
         note = (
-            f"<div class='ci-note'><b>No server AI key is configured</b> — {status} Choose a provider and enter "
-            "your own API key below to get a quality rating, or untick “Run AI assessment” for the technical "
-            "analysis only.</div>"
+            "<div class='ci-note'><b>Bring your own AI key.</b> Choose Anthropic Claude or Google Gemini below, "
+            "paste your API key and press “Test key”. The key is used only for your request and is never stored. "
+            "Untick “Run AI assessment” for the technical analysis only.</div>"
         )
     return (
         "<div class='ci-hero'><div class='ci-kicker'>Humaniti AI · Class quality intelligence</div>"
@@ -77,7 +78,7 @@ def _intro(settings) -> str:
         "reads the screen, and rates it <b>Poor</b>, <b>Average</b>, <b>Good</b> or <b>Excellent</b>. Every finding "
         "is linked to a moment in the recording.</p>"
         f"<p class='ci-small'>Supported: {exts} (MP4 recommended) · max {settings.max_upload_mb} MB · "
-        f"max {settings.max_duration_s // 60} min · server AI provider: {status}</p></div>{note}"
+        f"max {settings.max_duration_s // 60} min{server}</p></div>{note}"
     )
 
 
@@ -96,9 +97,11 @@ KEY_HINT = {
 
 
 def provider_choices(settings) -> list[tuple[str, str]]:
+    """Provider options. "Server default" is offered only when the host has configured a key;
+    otherwise users always choose a provider and paste their own key."""
     ready, status = provider_status(settings)
-    server = f"Server default ({status})" if ready else "Server default (not configured)"
-    return [(server, "server"), ("Anthropic Claude", "anthropic"), ("Google Gemini", "gemini")]
+    own = [("Anthropic Claude", "anthropic"), ("Google Gemini", "gemini")]
+    return [(f"Server default ({status})", "server"), *own] if ready else own
 
 
 def on_provider_change(choice: str):

@@ -121,7 +121,10 @@ def test_provider_controls(patched, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     choices = gradio_app.provider_choices(patched)
-    assert [v for _, v in choices] == ["server", "anthropic", "gemini"] and "not configured" in choices[0][0]
+    assert [v for _, v in choices] == ["anthropic", "gemini"]  # no server key -> users bring their own
+    monkeypatch.setenv("GEMINI_API_KEY", "server-key")
+    assert [v for _, v in gradio_app.provider_choices(patched)] == ["server", "anthropic", "gemini"]
+    monkeypatch.delenv("GEMINI_API_KEY")
     update, status = gradio_app.on_provider_change("gemini")
     assert update["visible"] is True and update["value"] == "" and status == ""
     assert gradio_app.on_provider_change("server")[0]["visible"] is False
