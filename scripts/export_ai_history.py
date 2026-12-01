@@ -33,10 +33,12 @@ NAMES = ["Paramasivam Mathesh", "Paramasivam", "Mathesh"]
 SYSTEM_TAG = re.compile(r"<(system-reminder|task-notification|local-command-[\w-]+|command-[\w-]+)>.*?</\1>", re.S)
 MEMORY_NOTICE = re.compile(r"Claude Code cloud memory is now on for your account\..*?not the app's settings\.\s*", re.S)
 GDRIVE_LINK = re.compile(r"https://www\.google\.com/url\?q=https://drive\.google\.com\S+")
+FORM_LINK = re.compile(r"https://docs\.google\.com/forms/\S+")
 
 
 def redact(s: str) -> str:
     s = GDRIVE_LINK.sub("[challenge folder link]", s)
+    s = FORM_LINK.sub("[submission form link]", s)
     s = DRIVE_ID.sub("[drive-id]", s)
     s = EMAIL.sub(lambda m: m.group(0) if m.group(0) == "noreply@anthropic.com" else "[email redacted]", s)
     for k in KEYS:

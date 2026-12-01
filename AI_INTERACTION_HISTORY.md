@@ -14,7 +14,7 @@ and a one-line summary of each action the assistant took (commands run, files wr
 Recordings were never accessed by the assistant (the dataset folders were not visible), so no recording content
 appears here.
 
-Prompts: 23
+Prompts: 26
 
 ---
 
@@ -2809,6 +2809,199 @@ The formatter had already reflowed those lines, so my replacements didn't match.
 - `Edit` scripts/export_ai_history.py
 - `Edit` scripts/export_ai_history.py
 - `Bash` . /home/user/.venv/bin/activate && ruff format . >/dev/null; ruff check . -q && python3 -I scripts/export_ai_history.py /root/.claude/projects/-home-user/a3c0a0
+
+</details>
+
+**Claude:**
+
+The scan is clean: no emails, names, Drive IDs or keys, and tests and lint pass. Committing and pushing.
+
+<details><summary>Actions taken (2)</summary>
+
+- `Bash` find . -name __pycache__ -prune -exec rm -rf {} + ; git add -A && git status --short && git -c user.name="paramababu" -c user.email="[email redacted]" commit -q
+- `SendUserFile`
+
+</details>
+
+**Claude:**
+
+I've made the AI interaction history file. It's attached, and it's in your repo as `AI_INTERACTION_HISTORY.md`.
+
+**What's in it:** all 23 prompts you typed, with timestamps, every reply I gave, and a one-line summary of each action I took (commands, files written, searches), each under a collapsible "Actions taken" section. It's about 113 KB of Markdown, built from this session's saved transcript, not written from memory.
+
+**What's redacted or left out:**
+- Your name, all email addresses, the Google Drive folder links and IDs, and anything shaped like an API key or token are replaced with markers like `[email redacted]`.
+- Tool output and my internal reasoning are left out, as are automated system notices that you didn't type.
+- I scanned the finished file, and none of those items remain.
+
+**How to submit it:**
+- Upload the `.md` file, or link to it in your GitHub repo.
+- `AI_HISTORY.md` now opens with a link to the full export, followed by the short summary of key decisions. That summary now also covers the Hugging Face hosting work.
+- Before you submit, regenerate the file so it includes the rest of this conversation. Ask me "update the history", or run `scripts/export_ai_history.py` yourself.
+
+Read through it once before submitting. It shows the whole story honestly, including the blockers, such as never getting access to the recordings.
+
+
+---
+
+### Prompt 24 — 2026-12-01 17:46 UTC
+
+> Remove Gemini key too... they can add any key bcz free won't work sometimes
+
+**Claude:**
+
+I can't delete the Gemini key from here: Space secrets can only be changed in your Hugging Face settings. Here's how:
+
+1. Open huggingface.co/spaces/babuparaman/classinsight → **Settings** → **Variables and secrets**.
+2. Next to `GEMINI_API_KEY`, tap the **⋮ / delete (trash)** icon and confirm.
+
+The Space restarts on its own after that.
+
+Then everyone has to choose a provider and paste their own key. I'll also tidy the app for that case: when the server has no key, it will drop the "Server default" option from the dropdown, so the choices are simply **Anthropic Claude** or **Google Gemini** with the key field shown.
+
+<details><summary>Actions taken (2)</summary>
+
+- `Bash` grep -n "def provider_choices" -A5 gradio_app.py && grep -n "provider_choices\|not configured\" in choices" tests/integration/test_gradio_ui.py
+- `Bash` python3 - <<'EOF'
+
+</details>
+
+**Claude:**
+
+All 233 tests pass. I'll take a quick look at the page with no server key configured, which is what your Space will look like after you delete the key.
+
+<details><summary>Actions taken (4)</summary>
+
+- `Bash` S=/tmp/claude-0/-home-user-test/a3c0a07e-dcd6-5342-b7ff-ed0cd5cb28df/scratchpad; cd /home/user/test && . /home/user/.venv/bin/activate && pkill -f gradio_app; (
+- `Read` /tmp/claude-0/-home-user-test/a3c0a07e-dcd6-5342-b7ff-ed0cd5cb28df/scratchpad/final/byok.png
+- `Bash` python3 - <<'EOF'
+- `Bash` cd /home/user/test; sha=$(git rev-parse --short=7 HEAD); sleep 50; for i in $(seq 1 100); do s=$(curl -s https://huggingface.co/api/spaces/babuparaman/classinsi
+
+</details>
+
+**Claude:**
+
+The app is ready for everyone to bring their own key. I've pushed the change, all 233 tests pass, and the Space is rebuilding with it.
+
+**The one step only you can do:** delete the Gemini secret from the Space.
+1. Go to huggingface.co/spaces/babuparaman/classinsight → **Settings** → **Variables and secrets**.
+2. Next to `GEMINI_API_KEY`, tap **delete** (trash icon) and confirm.
+
+**What visitors will see after that** (checked in a local browser with no server key):
+- A **"Bring your own AI key"** note explaining that they paste their own key, which is used only for their request and never stored.
+- The provider list offers only **Anthropic Claude** and **Google Gemini**. The "Server default" option disappears when the server has no key.
+- The **API key** field is shown, with a hint on where to get a key. **Test key** checks it for free before they upload.
+- If someone's free Gemini key hits its limit, they get a clear "rate limit or free-tier quota was reached" message, and can retry or switch to a Claude key.
+- Unticking **Run AI assessment** still gives the technical analysis without any key.
+
+I'm watching the rebuild and will tell you when it's live.
+
+
+---
+
+### Prompt 25 — 2026-12-01 17:48 UTC
+
+> [submission form link]
+
+**Claude:**
+
+That looks like the submission form. I'll read it and draft answers for each field so you can paste them in. I won't submit it for you; that's yours to do.
+
+<details><summary>Actions taken (1)</summary>
+
+- `Agent` Read the submission form
+
+</details>
+
+**Claude:**
+
+I couldn't open the form: this sandbox's network blocks docs.google.com. I'll check on the Space while I put together your submission answers.
+
+<details><summary>Actions taken (3)</summary>
+
+- `Bash` cat /tmp/claude-0/-home-user-test/a3c0a07e-dcd6-5342-b7ff-ed0cd5cb28df/tasks/b1vm01n6f.output 2>/dev/null; curl -s https://huggingface.co/api/spaces/babuparaman
+- `Bash` sed -n '/^\*\*Approach/,$p' APPROACH.md
+- `Bash` python3 - <<'EOF'
+
+</details>
+
+**Claude:**
+
+I couldn't open the form, because this sandbox's network blocks docs.google.com. Here are answers for the four items the brief asks for, ready to paste into whatever fields the form has. Send a screenshot of the form if you want each field matched exactly.
+
+**1. Working application (hosted link)**
+```
+https://huggingface.co/spaces/babuparaman/classinsight
+```
+Note to add if there's a comments field: *"Choose Anthropic or Gemini, paste your own API key and press Test key, then upload a recording. Untick 'Run AI assessment' for the technical analysis only."*
+
+**2. Source code (GitHub)**
+```
+https://github.com/paramababu/Test
+```
+I checked that the repo is **public**, so evaluators can open it.
+
+**3. AI interaction history**
+```
+https://github.com/paramababu/Test/blob/main/AI_INTERACTION_HISTORY.md
+```
+If the form wants a file upload instead, use the `AI_INTERACTION_HISTORY.md` I sent you. Ask me "update the history" just before you submit, so it includes this last part of the conversation.
+
+**4. Brief explanation (282 words; I just updated it to mention Claude or Gemini with the evaluator's own key)**
+
+> **Approach and why.** A class's quality shows in what is said, how it sounds and what is on screen, so ClassInsight gathers evidence from all three before any AI judgement. Speech is transcribed locally (faster-whisper), so audio never leaves the server. Voice pitch separates the teacher from other voices, giving question, praise, comprehension-check and turn-taking signals. Audio metrics (noise, clipping, pauses) and frame metrics (slides or whiteboard, frozen or dark screen) are measured with numpy and OpenCV. An LLM (Claude or Gemini, using the evaluator's own key) then scores six rubric dimensions from the transcript, the metrics and face-blurred key frames. It must cite real segment, frame or metric IDs. Python validates those citations, takes timestamps from the sources rather than the model, drops anything unverifiable, and computes the final weighted score and category itself. The result is reproducible, and the AI cannot pick its own verdict.
+>
+> **What worked / failed.**
+> - *Worked:* grounding by ID. Invented citations are removed, and misquotes are downgraded to "inferred".
+> - *Worked:* renormalising weights, so an unassessable dimension (e.g. no visuals) doesn't distort the score.
+> - *Failed, then fixed:* an edge-density "slides" detector missed text slides; a flat-background-plus-strokes rule replaced it.
+> - *Failed, then fixed:* noisy audio was labelled "unknown" instead of "poor".
+> - *Not verified live:* AI calls were tested against a stub server and a real key check. The sample recordings were not accessible during development, so thresholds are uncalibrated (`classinsight.evaluate` is ready for that).
+>
+> **Limitations.**
+> - Pitch-based speaker tags are approximate.
+> - Whisper `base` mis-hears some speech.
+> - Visual detectors are heuristics.
+> - Thresholds are initial assumptions.
+> - Long classes take minutes on CPU.
+> - The AI's judgement can still misread genuine evidence.
+
+**Before you press Submit:**
+1. **Run one real test yourself.** The Space is restarting with the latest version now. Once it's up, open it, paste your Gemini key, press **Test key**, and analyse a short clip. The app has never produced a rating with a real AI call. If something breaks, send me the screenshot.
+2. **Delete `GEMINI_API_KEY`** from the Space settings, if you still want evaluators to bring their own key.
+3. **Regenerate the AI history:** ask me "update the history".
+
+
+---
+
+### Prompt 26 — 2026-12-01 17:50 UTC
+
+> AI interaction history (redacted exports/logs of prompts and conversations used)
+> Upload 1 supported file. Max 10 MB.
+> Brief explanation (max 300 words): your approach and why, what worked or failed, and the main limitations
+> *
+> 
+> Confirmation
+> *
+> I confirm this is my own individual work, and I have not published, redistributed, or exposed the sample class recordings publicly.
+
+**Claude:**
+
+That field needs a file upload, so I'll regenerate the history to include this latest part of the conversation. I'll also make a **PDF** copy: Google Forms uploads are often limited to document types like PDF, and may not accept a `.md` file.
+
+<details><summary>Actions taken (1)</summary>
+
+- `Bash` python3 -I scripts/export_ai_history.py /root/.claude/projects/-home-user/a3c0a07e-dcd6-5342-b7ff-ed0cd5cb28df.jsonl /root/.claude/projects/-home-user-test/a3c0
+
+</details>
+
+**Claude:**
+
+The redaction checks are clean, but the submission form's link appears once. It isn't secret, but I'll redact it too, then build the PDF.
+
+<details><summary>Actions taken (1)</summary>
+
+- `Bash` python3 - <<'EOF'
 
 </details>
 
