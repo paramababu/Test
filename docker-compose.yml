@@ -1,0 +1,11 @@
+services:
+  classinsight:
+    build: .
+    image: classinsight-ai
+    ports:
+      - "8501:8501"
+    env_file:
+      - .env
+    tmpfs:
+      - /tmp:size=4g,mode=1777   # uploads and frames live in RAM-backed tmp and vanish with the container
+    restart: unless-stopped

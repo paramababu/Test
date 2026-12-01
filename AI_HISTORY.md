@@ -1,55 +1,75 @@
 # AI interaction history
 
-Built with **Claude Code** (Anthropic), running in a cloud session. A full transcript
-export of the session should be attached alongside this summary; personal details,
-credentials and unrelated material are redacted.
+Built with **Claude Code** (Anthropic) in a cloud session. Attach a full export of the session
+transcript alongside this summary, with personal details and credentials redacted.
 
-## Session log (condensed)
+## Session 1: first prototype (`classq`)
 
-1. **Prompt:** "The full details, the dataset link and what to submit are in the brief in the
-   folder below. Please read all the instructions carefully … and follow them exactly."
-   - Claude read the brief PDF from the shared Drive folder and summarised the
-     deliverables and scoring weights.
-   - It flagged two blockers: the video subfolders (`average`, `quality issue`) looked
-     empty through the Drive connector, and the brief's rule that recordings may only be
-     processed with organiser-permitted services. It suggested asking the organiser
-     before sending any recording to a third-party AI service.
-   - It proposed the design: evidence from speech, audio signal and screen, then an LLM
-     judge with a rubric.
-
+1. **Prompt:** read the challenge brief in the shared Drive folder and follow it exactly.
+   - Claude read the brief and summarised the deliverables and weights.
+   - It flagged that the recording subfolders looked empty through the Drive connector.
+   - It flagged the rule that recordings may only be processed with organiser-permitted
+     services, and suggested asking the organiser before sending recordings to any AI API.
 2. **Prompt:** the GitHub repository URL.
-   - Claude scaffolded the project: ffmpeg extraction, a numpy audio analysis,
-     faster-whisper transcription, OpenCV frame analysis, a Claude judge with a JSON
-     schema, a rule-based fallback, a calibration CLI and the Streamlit UI.
-   - **Design decisions taken with the AI:**
-     - Transcribe locally rather than via an API, to keep raw audio on the app server
-       (confidentiality rule).
-     - Blur faces in the key frames before they go to the vision model; children may be
-       identifiable.
-     - Teacher/student split by voice pitch, since no diarisation model is available
-       without extra tokens and children's voices are higher. The UI labels it as a guess.
-     - Ask the judge to list "misleading signals" it discounted. This answers the brief's
-       question about which signals might mislead.
-     - Store only numeric features in `references.json`, so calibration data is safe to
-       commit.
-   - **Debugging:**
-     - The first WAV reader assumed a 44-byte header (fragile). Switched to raw PCM from
-       ffmpeg's stdout.
-     - OpenCV 5 no longer ships Haar cascades, so the dependency is pinned to `<5`.
-     - Model downloads were blocked by the sandbox network, so the needed Hugging Face
-       hosts were allow-listed.
-     - Digital silence produced a 100+ dB "SNR", so the noise floor is clamped at -90 dB.
-     - The structured-output schema was inlined (no `$ref`) for compatibility.
-   - **Testing:**
-     - Generated a synthetic "class" (espeak teacher and student voices, a pause, a test
-       pattern video) and ran the pipeline end to end. The transcript and speaker tags
-       came out correct.
-     - Checked the exact Claude request (model, adaptive thinking, JSON schema, refusal
-       fallback, frames + evidence) against a local stub server.
-     - Drove the Streamlit UI with a headless browser.
+   - Claude built a first Streamlit prototype: ffmpeg, a numpy audio analysis, local
+     faster-whisper, OpenCV frames, a Claude judge and a calibration CLI.
+   - It tested this on a synthetic espeak "class" and checked the Claude request against a stub
+     server.
 
-## Still to do once the recordings are accessible
-- Run `python -m classq.calibrate DATASET_DIR --judge` on the labelled samples, review
-  misclassifications and tune the rubric wording.
-- Deploy to Hugging Face Spaces with an `ANTHROPIC_API_KEY` secret and test it with a
+## Session 2: ClassInsight AI rebuild
+
+**Prompt:** a detailed specification asking for a modular, tested, evidence-based app named
+ClassInsight AI, covering architecture, validation, deterministic scoring, a Pydantic schema,
+privacy, tests, coverage and Docker.
+
+**Main design decisions made with the AI**
+- **Evidence by ID.** The model may only cite `S<n>` segments, `F<n>` frames or
+  `M:<group>.<key>` metrics that it was actually given. The parser resolves timestamps from those
+  sources, so the model can't invent timestamps. Unknown IDs are removed and quotes are checked.
+- **Python owns the verdict.** The LLM returns dimension scores only. Weighted scoring, weight
+  renormalisation for unassessable dimensions, thresholds, coverage and confidence are all
+  deterministic code.
+- **Honest failure modes.**
+  - No API key: the technical report is still produced, with no rating.
+  - Invalid AI output: one corrective retry, then a controlled error.
+  - Dimensions with no verifiable evidence are excluded from the score.
+- **Privacy.**
+  - Transcription runs locally, and faces are blurred before frames go to the AI.
+  - Temp folders are `0700` and removed in `finally`.
+  - Transcripts are never logged.
+  - URL input is off by default and SSRF-checked on every redirect.
+
+**Debugging found by tests or by looking at real output**
+- Text slides weren't detected as "content": their edge density is only about 0.012. A
+  flat-background-plus-strokes rule replaced the edge-density check.
+- Key-frame dedup merged distinct slides. The fix was higher-resolution thumbnails and a lower
+  threshold.
+- Noisy audio was classified as "unknown" instead of "poor", because no frame passed the speech
+  threshold. Clarity is now decided from SNR and level.
+- A comma-separated `CLASSINSIGHT_ALLOWED_EXTENSIONS` crashed settings parsing, because
+  pydantic-settings tried to JSON-decode it. The field is now marked `NoDecode`.
+- **UI fixes:**
+  - Stale upload widgets lingered under the processing view. All views now render in a single
+    shared placeholder.
+  - The page title was clipped at the top.
+  - The score ring showed "80" for a 79.8 "Good" result. It now shows one decimal.
+
+**Verification run**
+- Ruff passes (lint and format check). The pytest suite passes with branch coverage measured
+  over `classinsight` (results are in the final session message).
+- **Synthetic lesson:** a 63-second espeak lesson with three slides and a teacher and student
+  voice. On it, the real pipeline transcribed correctly, split teacher from student, and picked
+  the three distinct slides as key frames.
+- **UI walkthrough:** upload, processing and results were checked in a headless browser, using a
+  local stub in place of the Claude API.
+- **Not verified:**
+  - A live Claude call (no API key in the development sandbox).
+  - The Docker build (Docker Hub rate-limited the base-image pull, and the mirror was blocked by
+    the sandbox network).
+
+## Still to do
+- Confirm with the organiser that Anthropic may process the recordings.
+- Run `python -m classinsight.evaluate <samples>` on the labelled recordings and tune thresholds
+  and prompt wording.
+- Deploy (HF Spaces, Docker SDK) with the `ANTHROPIC_API_KEY` secret and test it with an unseen
   recording.

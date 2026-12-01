@@ -1,15 +1,26 @@
-# Never commit recordings, transcripts or secrets
-data/
-dataset/
+# Never commit recordings, transcripts, reports or secrets
 *.mp4
+*.mov
 *.mkv
 *.webm
-*.mov
+*.m4v
 *.avi
 *.mp3
 *.m4a
 *.wav
+data/
+dataset/
+reports/
+classinsight_report*.json
 .env
 .streamlit/secrets.toml
+
+# Python / tooling
 __pycache__/
+*.pyc
 .venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/

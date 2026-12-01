@@ -1,0 +1,36 @@
+[project]
+name = "classinsight"
+version = "1.0.0"
+description = "ClassInsight AI - evidence-based quality assessment of online class recordings"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 120
+target-version = "py311"
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "S", "RUF"]
+ignore = [
+  "S603", "S607",   # subprocess with fixed argument lists (ffmpeg/ffprobe), never shell=True
+  "RUF001",         # unicode punctuation in UI strings is intentional
+  "RUF012",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "S104", "S108", "RUF059", "E501", "S311", "B017", "SIM115", "RUF005"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["classinsight", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.coverage.run]
+source = ["classinsight"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false

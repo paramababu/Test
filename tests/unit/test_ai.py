@@ -1,0 +1,346 @@
+import json
+
+import anthropic
+import httpx2
+import pytest
+
+from classinsight.ai import provider_factory
+from classinsight.ai.llm_provider import AnthropicProvider, ContentPart
+from classinsight.ai.prompts import SYSTEM_PROMPT, build_user_text
+from classinsight.ai.response_parser import extract_json, ground, parse_output
+from classinsight.config.settings import DEFAULT_WEIGHTS
+from classinsight.core.exceptions import AIProviderError, AIResponseError, ProviderNotConfiguredError
+from classinsight.models.media import (
+    AudioMetrics,
+    EvidencePack,
+    FrameSample,
+    TeachingSignals,
+    Transcript,
+    TranscriptSegment,
+    VideoMetadata,
+    VisualMetrics,
+)
+from classinsight.services import ai_assessment_service
+from tests.conftest import ALL_DIMS, FakeLLM, ai_json, dim
+
+
+@pytest.fixture
+def pack(tmp_path):
+    import cv2
+    import numpy as np
+
+    img = tmp_path / "f.jpg"
+    cv2.imwrite(str(img), np.full((90, 160, 3), 200, np.uint8))
+    segs = [
+        TranscriptSegment(id="S1", start_s=0.0, end_s=2.0, text="Good morning, today we learn about fractions."),
+        TranscriptSegment(id="S2", start_s=12.5, end_s=14.0, text="What is half of eight?"),
+        TranscriptSegment(id="S3", start_s=14.2, end_s=15.0, text="Four!", speaker_guess="other"),
+    ]
+    return EvidencePack(
+        metadata=VideoMetadata(file_size_bytes=1, duration_s=60, has_video=True, has_audio=True, width=640, height=360),
+        audio=AudioMetrics(snr_db=30, clarity="good"),
+        transcript=Transcript(available=True, provider="t", language="en", segments=segs),
+        frames=[FrameSample(id="F3", timestamp_s=12.5, path=str(img))],
+        visual=VisualMetrics(content_on_screen_ratio=0.5),
+        teaching=TeachingSignals(teacher_questions=1),
+    )
+
+
+# ---------------------------------------------------------------- parsing
+
+
+def test_valid_structured_response():
+    out = parse_output(ai_json())
+    assert len(out.dimensions) == 6 and out.summary.startswith("A clear")
+
+
+@pytest.mark.parametrize("wrapper", ["```json\n{}\n```", "Here is the assessment:\n{} Thanks!", "{}"])
+def test_extract_json_variants(wrapper):
+    assert extract_json(wrapper.replace("{}", ai_json()))["summary"]
+
+
+@pytest.mark.parametrize("bad", ["", "   ", "not json at all", "{broken: json", "[1, 2, 3]", '{"a": } trailing }'])
+def test_invalid_json(bad):
+    with pytest.raises(AIResponseError):
+        extract_json(bad)
+
+
+def test_missing_fields():
+    with pytest.raises(AIResponseError, match="validation") as e:
+        parse_output(json.dumps({"dimensions": []}))
+    assert "summary" in e.value.detail
+
+
+def test_invalid_score():
+    data = json.loads(ai_json())
+    data["dimensions"][0]["score"] = 150
+    with pytest.raises(AIResponseError):
+        parse_output(json.dumps(data))
+
+
+def test_assessable_without_score_and_duplicates():
+    data = json.loads(ai_json())
+    data["dimensions"][0]["score"] = None
+    with pytest.raises(AIResponseError):
+        parse_output(json.dumps(data))
+    data = json.loads(ai_json())
+    data["dimensions"].append(data["dimensions"][0])
+    with pytest.raises(AIResponseError, match="validation"):
+        parse_output(json.dumps(data))
+
+
+def test_unknown_dimension_rejected():
+    data = json.loads(ai_json())
+    data["dimensions"][0]["dimension"] = "charisma"
+    with pytest.raises(AIResponseError):
+        parse_output(json.dumps(data))
+
+
+# ---------------------------------------------------------------- grounding
+
+
+def ev(sid, etype="transcript", quote=None, basis="observed"):
+    return {
+        "source_id": sid,
+        "evidence_type": etype,
+        "basis": basis,
+        "observation": "something specific",
+        "quote": quote,
+        "confidence": 0.8,
+    }
+
+
+def output_with(evidence_by_dim):
+    data = json.loads(ai_json())
+    data["dimensions"] = [dim(k, 70, evidence=evidence_by_dim.get(k, [ev("S1")])) for k in ALL_DIMS]
+    return parse_output(json.dumps(data))
+
+
+def test_timestamps_come_from_sources_not_ai(pack):
+    dims, removed = ground(
+        output_with({"interaction_participation": [ev("S2", quote="half of eight"), ev("F3", "frame")]}),
+        pack,
+        DEFAULT_WEIGHTS,
+    )
+    ip = next(d for d in dims if d.dimension == "interaction_participation")
+    assert [(e.source_id, e.timestamp_s) for e in ip.evidence] == [("S2", 12.5), ("F3", 12.5)]
+    assert ip.evidence[0].quote_verified is True and removed == 0
+
+
+def test_unsupported_claims_removed(pack):
+    out = output_with(
+        {"pace_flow": [ev("S99"), ev("F1", "frame"), ev("M:audio.made_up", "audio_metric"), ev("free text"), ev("S1")]}
+    )
+    dims, removed = ground(out, pack, DEFAULT_WEIGHTS)
+    pf = next(d for d in dims if d.dimension == "pace_flow")
+    assert removed == 4 and [e.source_id for e in pf.evidence] == ["S1"]
+    assert any("removed" in lim for lim in pf.limitations)
+
+
+def test_unverified_quote_downgraded(pack):
+    dims, _ = ground(
+        output_with({"explanation_clarity": [ev("S1", quote="photosynthesis is fun")]}), pack, DEFAULT_WEIGHTS
+    )
+    e = dims[0].evidence[0]
+    assert e.quote_verified is False and e.basis == "inferred"
+
+
+def test_quote_from_neighbouring_segment_accepted(pack):
+    dims, _ = ground(output_with({"explanation_clarity": [ev("S2", quote="Four")]}), pack, DEFAULT_WEIGHTS)
+    assert dims[0].evidence[0].quote_verified is True
+
+
+def test_metric_evidence(pack):
+    dims, removed = ground(
+        output_with(
+            {
+                "audio_delivery": [
+                    ev("M:audio.snr_db", "audio_metric"),
+                    ev("M:teaching.teacher_questions", "teaching_signal"),
+                ]
+            }
+        ),
+        pack,
+        DEFAULT_WEIGHTS,
+    )
+    ad = next(d for d in dims if d.dimension == "audio_delivery")
+    assert removed == 0 and [e.evidence_type for e in ad.evidence] == ["audio_metric", "teaching_signal"]
+    assert all(e.timestamp_s is None for e in ad.evidence)
+
+
+def test_missing_evidence_withholds_score(pack):
+    dims, removed = ground(output_with({"visual_support": [ev("F42", "frame")]}), pack, DEFAULT_WEIGHTS)
+    vs = next(d for d in dims if d.dimension == "visual_support")
+    assert not vs.assessed and vs.score is None and removed == 1
+    assert any("withheld" in lim for lim in vs.limitations)
+    dims, _ = ground(output_with({"visual_support": []}), pack, DEFAULT_WEIGHTS)
+    assert not next(d for d in dims if d.dimension == "visual_support").assessed
+
+
+def test_missing_dimension_and_not_assessable(pack):
+    data = json.loads(ai_json())
+    data["dimensions"] = [dim("explanation_clarity", 80), dim("visual_support", None, assessable=False, evidence=[])]
+    dims, _ = ground(parse_output(json.dumps(data)), pack, DEFAULT_WEIGHTS)
+    assert len(dims) == 6
+    assert [d.assessed for d in dims] == [True, False, False, False, False, False]
+    assert "did not return" in dims[1].limitations[0]
+
+
+# ---------------------------------------------------------------- prompt
+
+
+def test_prompt_contents(pack):
+    text = build_user_text(pack, ["Recording is short."], max_chars=10_000)
+    assert "[S2 00:12-00:14 unknown] What is half of eight?" in text
+    assert "F3 at 00:12" in text and "Recording is short." in text and '"snr_db": 30.0' in text
+    for rule in ["observed", "inferred", "not assessable", "appearance", "Do NOT penalise", "JSON only"]:
+        assert rule.lower() in SYSTEM_PROMPT.lower()
+
+
+def test_prompt_without_transcript_and_truncation(pack):
+    p2 = pack.model_copy(
+        update={"transcript": Transcript(available=False, provider="x", limitation="muted"), "frames": []}
+    )
+    text = build_user_text(p2, [], 100)
+    assert "UNAVAILABLE: muted" in text and "No frames are attached" in text
+    assert "truncated" in build_user_text(pack, [], max_chars=20)
+
+
+# ---------------------------------------------------------------- assessment service (retry)
+
+
+def test_assess_valid(pack, settings):
+    llm = FakeLLM([ai_json()])
+    out, dims, removed = ai_assessment_service.assess(pack, [], llm, settings)
+    assert len(llm.calls) == 1 and sum(d.assessed for d in dims) == 6
+    kinds = [c.kind for c in llm.calls[0]]
+    assert kinds == ["text", "image", "text"]  # frame label, frame, evidence text
+
+
+def test_assess_retries_once_then_succeeds(pack, settings):
+    llm = FakeLLM(["not json", ai_json()])
+    ai_assessment_service.assess(pack, [], llm, settings)
+    assert len(llm.calls) == 2
+    assert "failed validation" in llm.calls[1][-1].text
+
+
+def test_assess_fails_after_retry(pack, settings):
+    llm = FakeLLM(["nope", "still nope"])
+    with pytest.raises(AIResponseError, match="failed validation"):
+        ai_assessment_service.assess(pack, [], llm, settings)
+    assert len(llm.calls) == 2
+
+
+def test_assess_provider_failure_not_retried(pack, settings):
+    llm = FakeLLM(exc=AIProviderError("down"))
+    with pytest.raises(AIProviderError):
+        ai_assessment_service.assess(pack, [], llm, settings)
+    assert len(llm.calls) == 1
+
+
+def test_frames_not_sent_when_disabled(pack, settings):
+    settings.send_frames_to_llm = False
+    llm = FakeLLM([ai_json()])
+    ai_assessment_service.assess(pack, [], llm, settings)
+    assert [c.kind for c in llm.calls[0]] == ["text"]
+
+
+# ---------------------------------------------------------------- provider + factory
+
+
+def test_provider_factory(settings, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert provider_factory.provider_status(settings) == (False, "ANTHROPIC_API_KEY is not set.")
+    with pytest.raises(ProviderNotConfiguredError):
+        provider_factory.get_provider(settings)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+    assert provider_factory.provider_status(settings)[0] is True
+    assert isinstance(provider_factory.get_provider(settings), AnthropicProvider)
+    settings.llm_provider = "none"
+    assert "disabled" in provider_factory.provider_status(settings)[1]
+    settings.llm_provider = "other"
+    assert "Unknown" in provider_factory.provider_status(settings)[1]
+
+
+class Block:
+    def __init__(self, text, type_="text"):
+        self.text, self.type = text, type_
+
+
+class Msg:
+    def __init__(self, text="{}", stop="end_turn", model="claude-x"):
+        self.content = [Block("", "thinking"), Block(text)]
+        self.stop_reason, self.model = stop, model
+
+
+class FakeStream:
+    def __init__(self, msg=None, exc=None):
+        self.msg, self.exc, self.kwargs = msg, exc, None
+
+    def __call__(self, **kwargs):
+        self.kwargs = kwargs
+        if self.exc:
+            raise self.exc
+        return self
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def get_final_message(self):
+        return self.msg
+
+
+def provider_with(settings, stream):
+    client = type("C", (), {})()
+    client.beta = type("B", (), {})()
+    client.beta.messages = type("M", (), {"stream": stream})()
+    return AnthropicProvider(settings, client=client)
+
+
+def test_anthropic_provider_success(settings):
+    stream = FakeStream(Msg('{"ok": 1}'))
+    p = provider_with(settings, stream)
+    out = p.generate_json("sys", [ContentPart("image", image_b64="AAA"), ContentPart("text", text="hi")])
+    assert out == '{"ok": 1}' and p.model == "claude-x"
+    k = stream.kwargs
+    assert k["model"] == settings.anthropic_model and k["thinking"] == {"type": "adaptive"}
+    assert k["output_config"]["format"]["type"] == "json_schema" and k["fallbacks"] == "default"
+    assert k["messages"][0]["content"][0]["source"]["data"] == "AAA"
+
+
+@pytest.mark.parametrize(
+    "msg,err",
+    [
+        (Msg(stop="refusal"), AIProviderError),
+        (Msg(stop="max_tokens"), AIResponseError),
+        (Msg(text="  "), AIResponseError),
+    ],
+)
+def test_anthropic_provider_bad_stops(settings, msg, err):
+    with pytest.raises(err):
+        provider_with(settings, FakeStream(msg)).generate_json("s", [])
+
+
+REQ = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
+
+
+def status_error(cls, code):
+    return cls("err", response=httpx2.Response(code, request=REQ), body=None)
+
+
+@pytest.mark.parametrize(
+    "exc,err,match",
+    [
+        (anthropic.APITimeoutError(request=REQ), AIProviderError, "timed out"),
+        (anthropic.APIConnectionError(request=REQ), AIProviderError, "Could not reach"),
+        (status_error(anthropic.RateLimitError, 429), AIProviderError, "rate-limited"),
+        (status_error(anthropic.AuthenticationError, 401), ProviderNotConfiguredError, "rejected"),
+        (status_error(anthropic.InternalServerError, 500), AIProviderError, "HTTP 500"),
+    ],
+)
+def test_anthropic_provider_errors(settings, exc, err, match):
+    with pytest.raises(err, match=match):
+        provider_with(settings, FakeStream(exc=exc)).generate_json("s", [])

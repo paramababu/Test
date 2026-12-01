@@ -1,101 +1,228 @@
 ---
-title: Class Quality Assessor
-emoji: 🎓
+title: ClassInsight AI
+emoji: 📊
 colorFrom: blue
 colorTo: green
-sdk: streamlit
-app_file: app.py
+sdk: docker
+app_port: 8501
 pinned: false
 ---
 
-# Class Quality Assessor
+# ClassInsight AI — Online Class Quality Intelligence
 
-Upload a recording of an online children's class (or paste a link) and get a rating of
-**Poor / Average / Good / Excellent**, with timestamped observations, per-dimension
-scores and suggestions for the teacher.
+ClassInsight AI analyses a recording of an online children's class and rates it **Poor, Average,
+Good or Excellent**. Every finding is tied to evidence from the actual recording: a transcript
+segment, a video frame or a measured metric, each with a real timestamp.
 
-## How it works
+It was built for the Humaniti AI 24-hour build challenge.
+
+## Features
+
+- **Upload & validation.** MP4/MOV/MKV/WebM files are checked for size, signature (magic bytes, not
+  the client's MIME type or file name), duration, decodable audio and video, and missing streams.
+  Path-traversal-safe naming, private temp storage, and cleanup on success *and* failure.
+- **Media processing (local).** ffprobe metadata; audio metrics (SNR, noise floor, clipping, volume
+  consistency, long pauses, speech activity); frames sampled at a configurable interval, with
+  near-duplicates removed and beginning, middle and end anchors kept.
+- **Transcription (local).** faster-whisper with real segment timestamps. Timestamps are validated,
+  and empty or failed transcription is reported, never invented.
+- **Teaching signals.** Teacher-vs-other-voice tagging by voice pitch, questions, praise,
+  comprehension checks, turn-taking and the longest teacher stretch. These are deterministic and
+  given to the AI as context.
+- **Visual analysis.** Teaching content on screen (slides, whiteboard or text detected as fine
+  strokes on a flat background), static or frozen screen, dark and blurred frames, and camera on.
+  Faces are blurred before any frame leaves the server; appearance is never analysed.
+- **Evidence-based AI assessment.** Claude reviews the transcript, metrics and key frames against
+  six dimensions and returns structured JSON validated with Pydantic. Each evidence item must cite
+  a real `S<n>` segment, `F<n>` frame or `M:<group>.<key>` metric. Unknown citations are removed,
+  quotes are checked against the transcript, and a dimension with no verifiable evidence is
+  excluded from the score. Invalid output gets exactly one corrective retry, then a controlled
+  error.
+- **Deterministic scoring in Python.** Configurable weights and thresholds, renormalised over the
+  dimensions that could be assessed, with evidence coverage and confidence reported.
+- **Professional UI.** Upload, then live processing stages driven by the real pipeline, then
+  results: score, category, summary, dimension breakdown, timestamped evidence, technical quality,
+  key frames, transcript, limitations and a JSON export.
+
+## Architecture
 
 ```
-recording ──ffmpeg──► audio ──► faster-whisper (local) ──► timestamped transcript
-    │                   │                                    + pitch-based teacher/student tags
-    │                   └──► signal analysis (numpy): silence, dead air, noise, clipping
-    └──► frames every 2 s ──► OpenCV: faces/camera, slides & whiteboard, frozen/black screen,
-                                       scene changes; 8 key frames with faces blurred
-                                   │
-          transcript + metrics + key frames + calibration references
-                                   ▼
-               Claude (claude-opus-5-5, structured JSON output)
-               rubric-based judgement ──► rating, evidence, recommendations
+classinsight/
+├── app.py                         Streamlit entry (routing between the three screens)
+├── config/settings.py             all limits, weights, thresholds (env vars, prefix CLASSINSIGHT_)
+├── core/                          exceptions (user-safe messages), logging, constants/enums
+├── models/                        Pydantic models: media evidence, AI output, final assessment/report
+├── services/
+│   ├── video_service.py           ffprobe/ffmpeg wrappers, media validation, decode check
+│   ├── audio_service.py           audio extraction + technical metrics + pitch
+│   ├── transcription_service.py   provider interface, local faster-whisper, timestamp validation
+│   ├── frame_extraction_service.py interval sampling with real timestamps
+│   ├── vision_analysis_service.py frame metrics, key-frame selection, face blurring
+│   ├── teaching_analysis_service.py speaker tagging + interaction signals
+│   ├── ai_assessment_service.py   prompt assembly, provider call, one corrective retry
+│   ├── scoring_service.py         deterministic weighted scoring + categories
+│   └── assessment_orchestrator.py end-to-end pipeline with real stage callbacks
+├── ai/
+│   ├── llm_provider.py            provider protocol + Anthropic implementation
+│   ├── provider_factory.py        configured provider only (no silent fallback)
+│   ├── prompts.py                 versioned system prompt + evidence formatting
+│   └── response_parser.py         JSON extraction, schema validation, evidence grounding
+├── ui/                            upload / processing / results pages, widgets, CSS theme
+├── utils/                         file & URL validation (SSRF-safe), temp-workspace cleanup
+└── evaluate.py                    CLI: run the pipeline over labelled sample folders
 ```
 
-* **Speech:** teacher vs. student talk share, questions per 10 min, speaker turns,
-  longest teacher monologue, speaking rate.
-* **Audio:** speech activity, signal-to-noise, long silences (dead air), clipping.
-* **Screen:** camera on/faces visible, teaching content on screen, static/frozen screen,
-  black screen, blur, and a timeline of how the screen changed.
-* **Judge:** Claude reads the transcript and metrics against a written rubric, and looks at
-  the key frames. Every observation has to cite a timestamp, a quote or a number. It also
-  says which automated signals it discounted (e.g. "high speech activity is one person
-  talking non-stop").
-* **Calibration:** `python -m classq.calibrate DATASET_DIR` runs the labelled sample
-  recordings through the pipeline and saves their *numeric features only* to
-  `references.json`. The judge gets the per-level median profile, and the UI shows which
-  labelled samples a new class is closest to.
-* **Fallback:** without an API key the app still runs and gives a transparent rule-based
-  rating (clearly labelled low-confidence).
+### Workflow
 
-## Run locally
-
-Needs Python 3.10+ and `ffmpeg` on the PATH.
-
-```bash
-pip install -r requirements.txt
-export ANTHROPIC_API_KEY=...        # optional - without it you get the rule-based fallback
-streamlit run app.py
+```
+upload ─► validate (name, size, signature) ─► ffprobe metadata + limits + decode check
+       ─► audio: extract ─► metrics ─► local transcription ─► speaker tags + teaching signals
+       ─► frames: sample ─► metrics ─► key frames (dedup, anchors, faces blurred)
+       ─► EvidencePack ─► Claude (structured JSON) ─► validate + ground evidence (retry once)
+       ─► Python scoring (weights, thresholds, coverage) ─► report ─► temp files deleted
 ```
 
-Optional environment variables: `CLAUDE_MODEL` (default `claude-opus-5-5`),
-`WHISPER_MODEL` (default `base`; `small` is more accurate but slower).
+### Scoring
 
-## Deploy (Hugging Face Spaces)
-
-1. Create a new Space → SDK **Streamlit** → hardware *CPU basic* is enough.
-2. Push this repository to the Space (the front matter above configures it;
-   `packages.txt` installs ffmpeg).
-3. In *Settings → Variables and secrets*, add a secret `ANTHROPIC_API_KEY`.
-
-Streamlit Community Cloud works the same way: point it at `app.py` and put
-`ANTHROPIC_API_KEY` in the app's secrets.
-
-## Calibrate on the sample recordings
-
-```bash
-# DATASET_DIR/<level folder>/<recordings>  e.g. dataset/average/..., dataset/quality issue/...
-python -m classq.calibrate DATASET_DIR            # writes references.json
-python -m classq.calibrate DATASET_DIR --judge    # also prints predicted vs. true labels
-```
-
-Folder names are mapped to labels by keyword (`excellent`, `good`, `average`,
-`poor` / `quality issue`).
-
-## Privacy
-
-* Recordings are never committed (`.gitignore` blocks media files) and uploads are
-  deleted after analysis.
-* Speech-to-text runs on the app's own server. Only the transcript, numeric metrics and
-  8 face-blurred frames go to the Claude API; frames can be switched off in the sidebar.
-* `references.json` holds numbers only - no media, transcripts or images.
-
-## Project layout
-
-| File | Purpose |
+| Dimension | Weight |
 |---|---|
-| `app.py` | Streamlit UI |
-| `classq/media.py` | download (direct URL / Google Drive), ffprobe, audio & frame extraction |
-| `classq/audio.py` | loudness, silence, noise, clipping, pitch estimation |
-| `classq/transcribe.py` | faster-whisper transcription, teacher/student tagging, interaction metrics |
-| `classq/visual.py` | frame metrics, screen timeline, face-blurred key frames |
-| `classq/pipeline.py` | runs the steps above for one recording |
-| `classq/judge.py` | rubric, JSON schema, Claude call, rule-based fallback |
-| `classq/references.py`, `classq/calibrate.py` | calibration against labelled samples |
+| Explanation & clarity | 25% |
+| Engagement & delivery | 20% |
+| Interaction & participation | 20% |
+| Pace & lesson flow | 15% |
+| Audio delivery | 10% |
+| Visual learning support | 10% |
+
+`overall = Σ wᵢ·sᵢ / Σ wᵢ`, taken over the dimensions that were assessed with verifiable evidence.
+Weights are renormalised, so a dimension that cannot be judged (for example, visual support in a
+verbal-only class) neither lowers nor inflates the score.
+
+- **Categories:** Excellent ≥ 80, Good ≥ 60, Average ≥ 40, otherwise Poor. These are initial
+  assumptions to calibrate on labelled recordings with `python -m classinsight.evaluate`.
+- **Evidence coverage:** the share of total weight that was assessed.
+- **Confidence:** weighted mean of the dimension confidences × (0.5 + 0.5 × coverage).
+
+Weights and thresholds are configurable (see `.env.example`) and validated: they must be
+non-negative and finite, thresholds must strictly decrease, and Poor must start at 0.
+
+## Technology stack
+
+Python 3.11+, Streamlit (custom CSS), Pydantic v2 and pydantic-settings, FFmpeg/ffprobe,
+OpenCV, NumPy, faster-whisper (CTranslate2, CPU int8), the Anthropic Python SDK, pytest,
+pytest-cov, Ruff and Docker.
+
+## Installation & running locally
+
+Requires Python 3.11+ and `ffmpeg`/`ffprobe` on the PATH.
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+cp .env.example .env            # then set ANTHROPIC_API_KEY
+streamlit run app.py            # http://localhost:8501
+```
+
+The first transcription downloads the Whisper model (~140 MB for `base`) from Hugging Face.
+
+## Configuration / environment variables
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | — | **Required for a quality rating.** Without it, the technical analysis still runs and the UI says no rating was produced. |
+| `CLASSINSIGHT_LLM_PROVIDER` | `anthropic` | `anthropic` or `none` (disables AI; nothing is sent anywhere). |
+| `CLASSINSIGHT_ANTHROPIC_MODEL` | `claude-opus-5-5` | Claude model. |
+| `CLASSINSIGHT_LLM_EFFORT` | `high` | Reasoning effort. |
+| `CLASSINSIGHT_SEND_FRAMES_TO_LLM` | `true` | Send face-blurred key frames. |
+| `CLASSINSIGHT_MAX_FRAMES_TO_AI` | `8` | Max key frames sent. |
+| `CLASSINSIGHT_TRANSCRIPTION_PROVIDER` | `local_whisper` | `local_whisper` or `none`. |
+| `CLASSINSIGHT_WHISPER_MODEL` | `base` | `tiny`/`base`/`small`/`medium` (accuracy vs speed). |
+| `CLASSINSIGHT_MAX_UPLOAD_MB` | `1024` | Upload size limit (also set `server.maxUploadSize` in `.streamlit/config.toml`). |
+| `CLASSINSIGHT_MAX_DURATION_S` | `7200` | Duration limit. |
+| `CLASSINSIGHT_FRAME_INTERVAL_S` | `5` | Frame sampling interval (widened automatically for long videos). |
+| `CLASSINSIGHT_MAX_FRAMES_SCANNED` | `720` | Max frames analysed locally. |
+| `CLASSINSIGHT_ALLOW_URL_INPUT` | `false` | Enable link input (SSRF-checked on every redirect). |
+| `CLASSINSIGHT_DIMENSION_WEIGHTS` / `CLASSINSIGHT_CATEGORY_THRESHOLDS` | see above | JSON objects. |
+
+### AI provider
+
+The only provider implemented is **Anthropic Claude**. It is called through the official SDK with
+adaptive thinking, a JSON schema derived from the Pydantic model, and Anthropic's server-side
+refusal fallback. To add another provider, implement `LLMProvider.generate_json` in
+`ai/llm_provider.py` and register it in `ai/provider_factory.py`. If the configured provider isn't
+available, the app does **not** silently switch to another.
+
+## Tests, coverage, lint
+
+```bash
+pytest --cov=classinsight --cov-report=term-missing
+ruff check .
+ruff format --check .
+```
+
+Tests generate their media with ffmpeg at run time (nothing is committed). The integration tests
+run the real pipeline (ffmpeg, OpenCV, NumPy, scoring, grounding and the UI through Streamlit's
+`AppTest`) with only the Claude API and the Whisper model replaced by fakes.
+
+## Docker
+
+```bash
+cp .env.example .env   # set ANTHROPIC_API_KEY
+docker compose up --build
+```
+
+The image runs as a non-root user, pre-downloads the Whisper model, and has a health check
+(`/_stcore/health`). Compose mounts `/tmp` as tmpfs, so uploads and frames never touch persistent
+disk.
+
+## Deployment (Hugging Face Spaces)
+
+1. Create a Space with SDK **Docker** (the front matter above sets `app_port: 8501`).
+2. Push this repository to the Space.
+3. Under *Settings → Variables and secrets*, add the secret `ANTHROPIC_API_KEY`.
+4. Make the Space **private** (or protect access) if real recordings will be uploaded.
+
+## Privacy & security
+
+**What leaves the server.** Only when AI assessment is enabled, the following go to Anthropic's
+API: the transcript text, numeric metrics, and up to 8 key frames with detected faces blurred.
+Raw audio and video never leave the server, because transcription runs locally.
+
+**What is stored.** Nothing persists. Uploads are written under a server-chosen name in a
+private `0700` temp folder, which is deleted when the analysis ends, including on errors. The
+report is kept only in the browser session.
+
+**Logging.** Logs record stage names and timings only: never transcripts, frame contents,
+uploaded file names or secrets. Error messages shown to users are generic, and details go to the
+logs.
+
+**Input handling.**
+- File names are sanitised, and the file type is checked from its signature bytes.
+- Size and duration limits are enforced while streaming the upload to disk.
+- URL input is **off by default**. When enabled, it allows only http(s) hosts that resolve to
+  public IPs, and re-checks every redirect (SSRF protection).
+- `ffmpeg` and `ffprobe` run with fixed argument lists and timeouts, never through a shell.
+
+**Fairness.** The prompt forbids judging appearance or personal characteristics. Face detection is
+used only to blur faces and to note whether a camera feed is on.
+
+**Secrets.** API keys come from environment variables only. `.env` is git-ignored, and test
+media and recordings are git-ignored.
+
+> The challenge brief says recordings may only be processed by organiser-permitted services.
+> Confirm Anthropic is permitted before enabling AI assessment on real recordings. Otherwise set
+> `CLASSINSIGHT_LLM_PROVIDER=none`.
+
+## Known limitations
+
+- **Speaker tagging** uses pitch: the teacher is the dominant voice, and other voices are usually
+  children. It can be wrong with high-pitched teachers or with several students on one channel,
+  and it is reported as a guess.
+- **Transcript quality.** Whisper `base` mis-hears some accented or noisy speech. Use `small` for
+  accuracy at roughly 2–3× the time.
+- **Visual heuristics.** Content detection and Haar-cascade face detection are simple heuristics.
+  Face blurring may miss small or turned faces.
+- **Thresholds and weights** are initial assumptions and have not yet been calibrated on the
+  labelled sample recordings (see `classinsight.evaluate`).
+- **Processing time.** Long classes take several minutes on CPU, mostly transcription.
+- **AI judgement** depends on the model. Grounding prevents invented citations, but not every
+  possible misinterpretation of real evidence.

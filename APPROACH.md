@@ -1,26 +1,32 @@
 # Approach (brief explanation)
 
-**Approach and why.** A good children's class shows up in *what is said*, *how it sounds*
-and *what is on screen*, so the app gathers evidence from all three before judging.
-Speech is transcribed locally with faster-whisper. Each segment is tagged as teacher or
-student using voice pitch: the teacher is the dominant voice, and children's voices are
-higher. From that it measures student talk share, questions, turn-taking and monologue
-length. Signal analysis finds dead air, noise and clipping. OpenCV samples frames to
-measure whether the camera is on, whether slides or a whiteboard are used, and frozen or
-black screens. Claude then judges the class against a written rubric, using the
-transcript, the metrics and 8 face-blurred key frames. Engagement and teaching come first;
-technical problems count in proportion to the learning they cost. Structured output forces
-specific, timestamped evidence and a note on which signals were discounted. A rule-based
-scorer gives a baseline and a no-key fallback.
+**Approach and why.** A class's quality shows in what is said, how it sounds and what is on
+screen, so ClassInsight gathers evidence from all three before any AI judgement. Speech is
+transcribed locally (faster-whisper), so audio never leaves the server. Voice pitch separates the
+teacher from other voices, giving question, praise, comprehension-check and turn-taking signals.
+Audio metrics (noise, clipping, pauses) and frame metrics (slides or whiteboard, frozen or dark
+screen) are measured with numpy and OpenCV. Claude then scores six rubric dimensions from the
+transcript, the metrics and face-blurred key frames. It must cite real segment, frame or metric
+IDs. Python validates those citations, takes timestamps from the sources rather than the model,
+drops anything unverifiable, and computes the final weighted score and category itself. The
+result is reproducible, and the AI cannot pick its own verdict.
 
-**What worked / failed.** On synthetic test classes, the pitch-based speaker split
-correctly separated teacher lines from student answers, and the pipeline runs a short clip
-in under 20 s on CPU. The Claude request was checked against a stub server but not run
-live, and the shared sample recordings could not be read when this was built (the folders
-appeared empty), so the calibration step (`classq.calibrate`) is ready but has not been
-run on them yet.
+**What worked / failed.**
+- *Worked:* grounding by ID. Invented citations are removed, and misquotes are downgraded to
+  "inferred".
+- *Worked:* renormalising weights, so an unassessable dimension (e.g. no visuals) doesn't
+  distort the score.
+- *Failed, then fixed:* an edge-density "slides" detector missed text slides; a
+  flat-background-plus-strokes rule replaced it.
+- *Failed, then fixed:* noisy audio was labelled "unknown" instead of "poor".
+- *Not run live:* the Claude call was tested against a stub server. The sample recordings were
+  not accessible during development, so thresholds are uncalibrated (`classinsight.evaluate` is
+  ready for that).
 
-**Limitations.** Pitch-based speaker tags are approximate (e.g. a high-voiced teacher, or
-several children talking at once). Whisper `base` mis-hears some accented or noisy speech. The calibration set is small, so reference profiles are only indicative.
-Long classes take several minutes to transcribe on a free CPU. Frame analysis uses simple
-heuristics (Haar face detection, edge density), not real understanding of the scene.
+**Limitations.**
+- Pitch-based speaker tags are approximate.
+- Whisper `base` mis-hears some speech.
+- Visual detectors are heuristics.
+- Thresholds are initial assumptions.
+- Long classes take minutes on CPU.
+- The AI's judgement can still misread genuine evidence.
