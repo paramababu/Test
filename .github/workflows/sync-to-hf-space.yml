@@ -1,0 +1,27 @@
+# Mirrors this repository to a Hugging Face Space on every push to main.
+# Setup (once): GitHub repo -> Settings -> Secrets and variables -> Actions
+#   - Secret   HF_TOKEN  = a Hugging Face access token with "write" permission
+#   - Variable HF_SPACE  = <hf-username>/<space-name>   e.g. alice/classinsight
+name: Sync to Hugging Face Space
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Push to the Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE: ${{ vars.HF_SPACE }}
+        run: |
+          if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE" ]; then
+            echo "HF_TOKEN secret or HF_SPACE variable not set - skipping sync."; exit 0
+          fi
+          git push --force "https://hf:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" HEAD:main
