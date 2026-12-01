@@ -3,8 +3,10 @@ title: ClassInsight AI
 emoji: 📊
 colorFrom: blue
 colorTo: green
-sdk: docker
-app_port: 8501
+sdk: gradio
+sdk_version: 6.32.0
+python_version: "3.11"
+app_file: gradio_app.py
 pinned: false
 ---
 
@@ -186,12 +188,26 @@ The image runs as a non-root user, pre-downloads the Whisper model, and has a he
 (`/_stcore/health`). Compose mounts `/tmp` as tmpfs, so uploads and frames never touch persistent
 disk.
 
-## Deployment (Hugging Face Spaces)
+## Deployment (Hugging Face Spaces, free Gradio tier)
 
-1. Create a Space with SDK **Docker** (the front matter above sets `app_port: 8501`).
-2. Push this repository to the Space.
-3. Under *Settings → Variables and secrets*, add the secret `ANTHROPIC_API_KEY`.
-4. Make the Space **private** (or protect access) if real recordings will be uploaded.
+The repository has two front ends over the same pipeline: `app.py` (Streamlit, for local and Docker use)
+and `gradio_app.py` (Gradio, for the free Hugging Face **Gradio** Space). The front matter at the top of
+this README configures the Space (`sdk: gradio`, `app_file: gradio_app.py`). `packages.txt` installs
+ffmpeg, and `requirements.txt` installs the Python dependencies.
+
+1. huggingface.co → **New Space** → SDK **Gradio**, template **Blank**, hardware **CPU basic** (free),
+   visibility **Public** so evaluators can open it without an account.
+2. **Settings → Variables and secrets** → add the secret `ANTHROPIC_API_KEY`. For Gemini instead, add the
+   secret `GEMINI_API_KEY` and the variable `CLASSINSIGHT_LLM_PROVIDER` = `gemini`.
+3. Push this repository to the Space:
+   ```bash
+   git clone https://github.com/paramababu/Test.git && cd Test
+   git remote add space https://huggingface.co/spaces/<hf-username>/<space-name>
+   git push space main   # password: a Hugging Face access token with write permission
+   ```
+4. Wait for the build (Logs tab). The app is at `https://<hf-username>-<space-name>.hf.space`.
+
+Run locally with `python gradio_app.py` (http://localhost:7860) or `streamlit run app.py` (http://localhost:8501).
 
 ## Privacy & security
 

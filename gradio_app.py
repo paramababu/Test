@@ -1,0 +1,179 @@
+"""ClassInsight AI - Gradio front end (used for the free Hugging Face Gradio Space).
+
+Same pipeline, AI and scoring as the Streamlit app; only the UI layer differs.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import queue
+import tempfile
+import threading
+import time
+
+import gradio as gr
+
+from classinsight.ai.provider_factory import provider_status
+from classinsight.config.settings import get_settings
+from classinsight.core.constants import Stage
+from classinsight.services.assessment_orchestrator import AssessmentOrchestrator, run_safely
+from classinsight.ui.components.html_parts import theme_css
+from classinsight.ui.report_html import error_html, report_html, stages_html
+
+GRADIO_CSS = """
+.gradio-container { background: var(--ci-bg) !important; max-width: 1180px !important; margin: auto; }
+.ci-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; }
+.ci-root details summary { cursor: pointer; color: var(--ci-accent); font-size: .88rem; margin: .2rem 0; }
+.ci-pre { white-space: pre-wrap; font-size: .82rem; max-height: 420px; overflow: auto; background: #f9fafb;
+  border: 1px solid var(--ci-border); border-radius: 8px; padding: .7rem; }
+.ci-hero h1 { margin-top: .2rem; }
+.ci-root, .ci-hero, .ci-card, .ci-note { color: var(--ci-text); }
+"""
+
+# The report uses a light palette; keep Gradio in its light theme so text stays readable.
+FORCE_LIGHT_JS = """
+() => {
+  const url = new URL(window.location);
+  if (url.searchParams.get('__theme') !== 'light') {
+    url.searchParams.set('__theme', 'light');
+    window.location.replace(url.href);
+  }
+}
+"""
+
+
+def _intro(settings) -> str:
+    ready, status = provider_status(settings)
+    exts = ", ".join(e.lstrip(".").upper() for e in settings.allowed_extensions)
+    note = ""
+    if not ready:
+        note = (
+            f"<div class='ci-note'><b>AI assessment is not configured</b> — {status} The technical analysis "
+            "(audio, transcript, screen) will still run, but no quality rating will be given.</div>"
+        )
+    return (
+        "<div class='ci-hero'><div class='ci-kicker'>Humaniti AI · Class quality intelligence</div>"
+        "<h1>ClassInsight AI</h1><p>Upload a recording of an online class. ClassInsight listens to the lesson, "
+        "reads the screen, and rates it <b>Poor</b>, <b>Average</b>, <b>Good</b> or <b>Excellent</b>. Every finding "
+        "is linked to a moment in the recording.</p>"
+        f"<p class='ci-small'>Supported: {exts} (MP4 recommended) · max {settings.max_upload_mb} MB · "
+        f"max {settings.max_duration_s // 60} min · AI provider: {status}</p></div>{note}"
+    )
+
+
+PRIVACY = (
+    "**What happens to the recording?** It is processed in a private temporary folder and deleted when the "
+    "analysis ends (also on failure). Speech is transcribed on this server. If AI assessment is on, only the "
+    "transcript, numeric metrics and a few key frames with faces blurred are sent to the configured AI provider."
+)
+
+
+REPORT_DIR = os.path.join(tempfile.gettempdir(), "classinsight_reports")
+
+
+def _purge_old_reports(max_age_s: float = 3600) -> None:
+    """Exported JSON summaries are short-lived: delete any older than an hour."""
+    os.makedirs(REPORT_DIR, mode=0o700, exist_ok=True)
+    now = time.time()
+    for name in os.listdir(REPORT_DIR):
+        full = os.path.join(REPORT_DIR, name)
+        with contextlib.suppress(OSError):
+            if now - os.path.getmtime(full) > max_age_s:
+                os.remove(full)
+
+
+def analyse(path: str | None, use_ai: bool):
+    """Generator: streams real stage progress, then the report."""
+    settings = get_settings()
+    hidden = gr.update(value=None, visible=False)
+    if not path:
+        yield error_html("Please choose a recording first."), "", hidden
+        return
+
+    states: dict[Stage, tuple[str, str]] = {}
+    events: queue.Queue = queue.Queue()
+    result: dict = {}
+
+    def on_stage(stage, state, detail):
+        events.put((stage, state, detail))
+
+    def work():
+        orch = AssessmentOrchestrator(settings, use_llm=use_ai)
+        try:
+            with open(path, "rb") as fh:
+                size = os.path.getsize(path)
+                result["report"], result["error"] = run_safely(
+                    lambda: orch.run_upload(fh, os.path.basename(path), size, None, on_stage=on_stage)
+                )
+        finally:
+            # Gradio keeps its own copy of the upload; remove it as soon as we are done.
+            with contextlib.suppress(OSError):
+                os.remove(path)
+
+    thread = threading.Thread(target=work, daemon=True)
+    thread.start()
+    yield stages_html(states), "", hidden
+    while thread.is_alive() or not events.empty():
+        try:
+            stage, state, detail = events.get(timeout=0.5)
+        except queue.Empty:
+            continue
+        states[stage] = (state, detail)
+        yield stages_html(states), "", hidden
+    thread.join()
+
+    if result.get("error"):
+        for stage, (state, _) in list(states.items()):
+            if state == "running":
+                states[stage] = ("failed", "")
+        yield stages_html(states, "Analysis stopped"), error_html(result["error"]), hidden
+        return
+
+    report = result["report"]
+    # Downloadable summary without transcript or frames (keeps the exported file less sensitive).
+    _purge_old_reports()
+    fd, out_path = tempfile.mkstemp(suffix=".json", prefix="classinsight_report_", dir=REPORT_DIR)
+    with os.fdopen(fd, "w") as out:
+        json.dump(report.model_dump(exclude={"key_frames", "transcript"}), out, indent=2, default=str)
+    yield (
+        stages_html(states, "Analysis complete"),
+        report_html(report, settings.category_thresholds),
+        gr.update(value=out_path, visible=True),
+    )
+
+
+def build() -> gr.Blocks:
+    settings = get_settings()
+    ready, _ = provider_status(settings)
+    with gr.Blocks(title="ClassInsight AI", delete_cache=(1800, 3600)) as demo:
+        gr.HTML(_intro(settings))
+        with gr.Row(equal_height=False):
+            with gr.Column(scale=3):
+                video = gr.File(label="Class recording", file_types=list(settings.allowed_extensions), type="filepath")
+            with gr.Column(scale=2):
+                use_ai = gr.Checkbox(
+                    value=ready,
+                    interactive=ready,
+                    label="Run AI assessment",
+                    info="Turn off to run only the local technical analysis.",
+                )
+                run = gr.Button("Analyze class", variant="primary")
+                gr.Markdown(PRIVACY)
+        stages = gr.HTML()
+        report = gr.HTML()
+        download = gr.File(label="Download report (JSON, no transcript)", visible=False, interactive=False)
+        run.click(analyse, inputs=[video, use_ai], outputs=[stages, report, download])
+    return demo
+
+
+if __name__ == "__main__":
+    s = get_settings()
+    build().queue(default_concurrency_limit=1).launch(
+        css=theme_css() + GRADIO_CSS,
+        theme=gr.themes.Base(),
+        js=FORCE_LIGHT_JS,
+        max_file_size=f"{s.max_upload_mb}mb",
+        server_name=os.environ.get("GRADIO_SERVER_NAME", "0.0.0.0"),  # noqa: S104 - container/Space binding
+    )

@@ -244,7 +244,7 @@ class AssessmentOrchestrator:
         except ScoringError as e:
             on_stage(Stage.SCORING, "failed", e.user_message)
             return None, e.user_message
-        on_stage(Stage.SCORING, "done", f"{score.overall_score:.0f}/100 → {score.category}")
+        on_stage(Stage.SCORING, "done", f"{score.overall_score:.1f}/100 → {score.category}")
 
         all_limits = list(dict.fromkeys(limitations + output.limitations))
         if score.evidence_coverage < 0.7:
