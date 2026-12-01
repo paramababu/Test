@@ -18,6 +18,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
+"gradio_app.py" = ["E402", "I001"]  # `spaces` must be imported before gradio on ZeroGPU
 "tests/**" = ["S101", "S104", "S108", "RUF059", "E501", "S311", "B017", "SIM115", "RUF005"]
 
 [tool.ruff.lint.isort]
