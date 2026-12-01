@@ -7,7 +7,9 @@
 - **AI tool used:** Claude Code, Anthropic's AI coding agent, in one continuous working session
   (16:04–17:56 UTC). The agent read the brief, wrote and tested the code, debugged, and deployed,
   working through the developer's prompts.
-- **Developer prompts** are reproduced **verbatim**, apart from redactions.
+- **Developer prompts** are reproduced **verbatim**, apart from redactions. Under each one, an
+  **Engineering intent** line, written afterwards for this document, states what the prompt was
+  asking for. It is a summary, not part of the original prompt.
 - **AI responses** are **condensed** from the full transcript. Each one says what the AI did, found
   or recommended. The original replies were longer.
 - **Redacted:** personal names, e-mail addresses, Google Drive links and IDs, the submission-form
@@ -16,9 +18,28 @@
   - configuration of the AI agent's own cloud sandbox (network allow-lists, local tooling);
   - raw command output and file contents;
   - repeated "is it building?" status checks, which are merged into one entry;
-  - eight messages about filling in the submission form and exporting this log.
+  - six messages about the submission form, the server-key deletion and preparing this log.
 - **The sample recordings were never accessed.** The dataset folders were not visible to the AI,
   so no recording content appears anywhere in this document or in the project.
+
+## Prompting approach
+
+1. **Fast start.** The developer delegated with the brief and a one-line instruction, to get an
+   initial reading of the task and a first prototype quickly.
+2. **A full engineering specification** (Prompt 3, reproduced in full in Appendix A). It defines:
+   - the objective, and priorities aligned with the brief's scoring weights (35/30/25/10);
+   - the required architecture and technology stack;
+   - explicit non-goals, such as *"Do not build a dummy application"* and *"Do not return hardcoded
+     AI results"*;
+   - evidence and honesty rules: observed / inferred / unknown, no invented timestamps, and *"Never
+     fabricate successful execution"*;
+   - deterministic scoring in code;
+   - privacy and security requirements;
+   - test and coverage targets, and a final validation checklist.
+3. **Short, targeted iterations during deployment.** The developer fed back real platform
+   constraints, CI warnings, container logs and screenshots, so each fix was based on evidence.
+4. **Verification of the AI's claims.** The developer asked the AI to judge the solution against the
+   brief, and asked directly whether the real dataset had been tested.
 
 ## How AI was used, at a glance
 
@@ -57,6 +78,8 @@
 >
 > Challenge folder (brief & dataset): [challenge folder link]
 
+*Engineering intent:* Ingest the challenge brief and dataset, follow the stated requirements exactly, and identify blockers before building.
+
 **AI (condensed):**
 - Read the brief PDF from the shared folder and summarised it:
   - the required app behaviour;
@@ -76,6 +99,8 @@
 
 > https://github.com/paramababu/Test.git
 
+*Engineering intent:* Target repository for the deliverable: scaffold, test and commit a first working version.
+
 **AI (condensed):**
 - Built a first prototype:
   - a Streamlit app;
@@ -93,6 +118,8 @@
 > results … Every important AI observation must be grounded in evidence … The final score and category
 > calculation must be implemented in Python … Mocking is permitted in unit tests only … Never fabricate
 > successful execution."
+
+*Engineering intent:* Full engineering specification: modular architecture, evidence-grounded AI assessment, deterministic scoring, privacy and security, test coverage, and deployment.
 
 **AI (condensed):** rebuilt the project as **ClassInsight AI** to the specification.
 - **Architecture:** modular layers for configuration, models, services (video, audio, transcription,
@@ -132,6 +159,8 @@
 > Analyse all folder in the drive link it have video  
 > I have a Gemini key free key
 
+*Engineering intent:* Run the solution on the labelled dataset, compare approaches, and integrate an additional LLM provider (Google Gemini).
+
 **AI (condensed):**
 - The videos were still not visible, so they could not be analysed.
 - Added **Google Gemini** as a second AI provider, with the same validation, grounding and scoring
@@ -145,6 +174,8 @@
 ### Prompt 5 · 16:53
 
 > My question is this is a best way we implemented? As per the doc they given
+
+*Engineering intent:* Architecture review: assess the implementation against the brief's acceptance criteria and scoring weights.
 
 **AI (condensed):** an honest review against the brief and its weights.
 - **Strengths:** the architecture, evidence grounding and code quality.
@@ -160,12 +191,16 @@
 
 > How we host
 
+*Engineering intent:* Deployment strategy for a publicly accessible, hosted demo.
+
 **AI (condensed):** recommended Hugging Face Spaces, and gave step-by-step instructions: create the
 Space, add the API key as a secret, push the code, and test.
 
 ### Prompt 7 · 16:56
 
 > Docker is paid gradio and static only free
+
+*Engineering intent:* Platform constraint: only Gradio/static Spaces are free, so re-target the UI without changing the core pipeline.
 
 **AI (condensed):**
 - Added a **Gradio front end** (`gradio_app.py`) over the same pipeline, with live stage progress,
@@ -177,12 +212,16 @@ Space, add the API key as a secret, push the code, and test.
 
 > babuparaman/classinsight
 
+*Engineering intent:* Deployment target identified: Hugging Face Space ID.
+
 **AI (condensed):** checked the Space: public, Gradio, still empty. Explained the safe ways to get
 the code into it without sharing any token in the chat.
 
 ### Prompt 9 · 17:04
 
 > On the free tier, Gradio Spaces run on ZeroGPU. Subscribe to PRO for unlocking free cpu-basic flavor
+
+*Engineering intent:* Runtime constraint: free Gradio Spaces run on ZeroGPU hardware, so ensure the app is compatible.
 
 **AI (condensed):**
 - Confirmed that a CPU-only app can run on ZeroGPU.
@@ -196,6 +235,8 @@ the code into it without sharing any token in the chat.
 > "Secrete" · *[two screenshots of Hugging Face settings]* · "push the workflow" · "is it building" ·
 > "Node.js 20 is deprecated … actions/checkout@v4 …" · "is it building now" · *[two screenshots of GitHub
 > Actions settings]* · "is it building now" · "GEMINI_API_KEY is added"
+
+*Engineering intent:* Configure CI/CD secrets, trigger and monitor the deployment pipeline, resolve CI warnings, and provide the LLM credential.
 
 **AI (condensed):**
 - **Explained where each secret goes:** the AI key in the Space, the Hugging Face token in GitHub.
@@ -212,6 +253,8 @@ the code into it without sharing any token in the chat.
 > No @spaces.GPU function detected during startup  
 > Container logs: … *[log trimmed]*
 
+*Engineering intent:* Production incident: diagnose a start-up failure on ZeroGPU from the container logs, and fix it.
+
 **AI (condensed):**
 - ZeroGPU refuses to start an app that declares no GPU function.
 - Since the app is CPU-only, the AI registered a **no-op GPU function**, imported before Gradio. It
@@ -221,6 +264,8 @@ the code into it without sharing any token in the chat.
 ### Prompt 20 · 17:35
 
 > In the drive have video did u use and test it
+
+*Engineering intent:* Verification check: confirm whether the real dataset was used in testing.
 
 **AI (condensed):**
 - **No.** The Drive videos were never accessible to the AI.
@@ -233,6 +278,8 @@ the code into it without sharing any token in the chat.
 
 > How I buy api key for this.
 
+*Engineering intent:* Procurement: obtain a production (paid) LLM API key and understand the running cost.
+
 **AI (condensed):**
 - Gave steps for a paid Anthropic key or a paid Gemini tier.
 - Estimated about **$0.20–0.35 per one-hour class** with the default Claude model.
@@ -242,6 +289,8 @@ the code into it without sharing any token in the chat.
 ### Prompt 22 · 17:39
 
 > Add field select provide and input apikey they will enter and test it?
+
+*Engineering intent:* Feature: bring-your-own-key, with provider selection, secure key entry and credential validation.
 
 **AI (condensed):** added **bring-your-own-key** to the app.
 - A provider dropdown, a masked key field and a **Test key** button.
@@ -255,6 +304,8 @@ the code into it without sharing any token in the chat.
 ### Prompt 24 · 17:46
 
 > Remove Gemini key too... they can add any key bcz free won't work sometimes
+
+*Engineering intent:* Hardening: remove the server-side key so evaluators use their own credentials, because free tiers can hit rate limits.
 
 **AI (condensed):**
 - Server secrets can only be deleted by the account owner, so the AI gave the steps. **The developer
