@@ -1,32 +1,9 @@
 # Approach (brief explanation)
 
-**Approach and why.** A class's quality shows in what is said, how it sounds and what is on
-screen, so ClassInsight gathers evidence from all three before any AI judgement. Speech is
-transcribed locally (faster-whisper), so audio never leaves the server. Voice pitch separates the
-teacher from other voices, giving question, praise, comprehension-check and turn-taking signals.
-Audio metrics (noise, clipping, pauses) and frame metrics (slides or whiteboard, frozen or dark
-screen) are measured with numpy and OpenCV. An LLM (Claude or Gemini, using the evaluator's own
-key) then scores six rubric dimensions from the transcript, the metrics and face-blurred key frames. It must cite real segment, frame or metric
-IDs. Python validates those citations, takes timestamps from the sources rather than the model,
-drops anything unverifiable, and computes the final weighted score and category itself. The
-result is reproducible, and the AI cannot pick its own verdict.
+**Approach and why.** A class's quality shows in what is said, how it sounds and what happens on screen, so ClassInsight AI gathers evidence from all three before any AI judgement. Speech is transcribed locally (faster-whisper), so raw audio never leaves the server. Voice pitch separates the teacher from other voices, giving signals for questions, praise, comprehension checks and turn-taking. NumPy and OpenCV measure audio quality (noise, clipping, long pauses) and the screen (slides or whiteboard, frozen or dark frames). An LLM (Claude or Gemini, using the evaluator's own API key) then scores six rubric dimensions from the transcript, the metrics and face-blurred key frames. It may cite only real transcript segments, frames or metrics. Python verifies every citation, takes timestamps from the source rather than the model, discards anything unverifiable, and computes the final score and category itself, so the AI cannot choose its own verdict.
 
 **What worked / failed.**
-- *Worked:* grounding by ID. Invented citations are removed, and misquotes are downgraded to
-  "inferred".
-- *Worked:* renormalising weights, so an unassessable dimension (e.g. no visuals) doesn't
-  distort the score.
-- *Failed, then fixed:* an edge-density "slides" detector missed text slides; a
-  flat-background-plus-strokes rule replaced it.
-- *Failed, then fixed:* noisy audio was labelled "unknown" instead of "poor".
-- *Not verified live:* AI calls were tested against a stub server and a real key check. The sample recordings were
-  not accessible during development, so thresholds are uncalibrated (`classinsight.evaluate` is
-  ready for that).
+- *Worked:* evidence grounding (invented citations are removed and misquotes downgraded to "inferred"); renormalised weights, so a dimension that can't be assessed (for example, no visuals) doesn't distort the score; 233 automated tests; a hosted Gradio app on Hugging Face.
+- *Failed, then fixed:* an edge-density slide detector missed text slides; noisy audio was labelled "unknown"; the first deployment failed on a dependency conflict and on ZeroGPU's start-up check.
 
-**Limitations.**
-- Pitch-based speaker tags are approximate.
-- Whisper `base` mis-hears some speech.
-- Visual detectors are heuristics.
-- Thresholds are initial assumptions.
-- Long classes take minutes on CPU.
-- The AI's judgement can still misread genuine evidence.
+**Main limitations.** The organiser's recordings were not accessible during development, so the score thresholds are uncalibrated. A calibration tool (classinsight.evaluate) is ready. Pitch-based speaker tagging is approximate, Whisper "base" mis-hears some speech, and the visual detectors are heuristics. Long classes take several minutes on a free CPU. The AI can still misread genuine evidence.
